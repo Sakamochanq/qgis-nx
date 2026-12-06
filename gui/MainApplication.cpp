@@ -5,6 +5,7 @@ namespace {
 }
 
 void MainApplication::OnLoad() {
+    this->joycon_led.Start();
     this->splash_screen = SplashScreen::New();
     this->home_screen = HomeScreen::New();
     this->splash_started_at = armGetSystemTick();
@@ -19,6 +20,7 @@ void MainApplication::OnLoad() {
 }
 
 void MainApplication::Update() {
+    this->joycon_led.Update();
     if (this->splash_finished) {
         return;
     }
@@ -33,4 +35,8 @@ void MainApplication::Update() {
         this->splash_finished = true;
         this->LoadLayout(this->home_screen);
     }
+}
+
+void MainApplication::Shutdown() {
+    this->joycon_led.Stop();
 }

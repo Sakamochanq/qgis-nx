@@ -21,5 +21,6 @@ int main(int argc, char* argv[]) {
     auto app = MainApplication::New(renderer);
     app->Load();
     app->Show();
+    app->Shutdown();
     return 0;
 }

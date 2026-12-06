@@ -40,7 +40,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 # TARGET		:=	$(notdir $(CURDIR))
 TARGET		:=	qgis-nx
 BUILD		:=	build
-SOURCES		:=	source gui
+SOURCES		:=	source gui services
 DATA		:=	data
 INCLUDES	:=	include
 ROMFS	:=	romfs
