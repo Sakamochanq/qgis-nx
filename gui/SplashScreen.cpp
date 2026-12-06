@@ -5,8 +5,7 @@ namespace {
     constexpr pu::ui::Color Surface = { 47, 50, 54, 255 };
     constexpr pu::ui::Color White = { 244, 246, 246, 255 };
     constexpr pu::ui::Color Muted = { 157, 164, 166, 255 };
-    constexpr pu::ui::Color Green = { 91, 190, 115, 255 };
-    constexpr pu::ui::Color Teal = { 47, 210, 177, 255 };
+    constexpr pu::ui::Color Highlight = { 12, 248, 200, 255 };
 }
 
 SplashScreen::SplashScreen() : pu::ui::Layout() {
@@ -37,11 +36,11 @@ SplashScreen::SplashScreen() : pu::ui::Layout() {
     this->Add(this->status_text);
 
     this->Add(Rectangle::New(420, 730, 1080, 10, pu::ui::Color{ 72, 76, 79, 255 }, 5));
-    this->progress_fill = Rectangle::New(420, 730, 0, 10, Green, 5);
+    this->progress_fill = Rectangle::New(420, 730, 0, 10, Highlight, 5);
     this->Add(this->progress_fill);
 
     this->progress_text = TextBlock::New(1530, 720, "0%");
-    this->progress_text->SetColor(Teal);
+    this->progress_text->SetColor(Highlight);
     this->Add(this->progress_text);
 
     auto footer = TextBlock::New(420, 780, "Not Long term Release :)");

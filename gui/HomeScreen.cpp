@@ -10,7 +10,7 @@ namespace {
     constexpr pu::ui::Color Panel = { 32, 34, 39, 255 };
     constexpr pu::ui::Color White = { 242, 242, 242, 255 };
     constexpr pu::ui::Color Divider = { 83, 85, 88, 255 };
-    constexpr pu::ui::Color Cyan = { 83, 203, 224, 255 };
+    constexpr pu::ui::Color Highlight = { 12, 248, 200, 255 };
 
     constexpr std::array<const char *, 7> TabNames = {
         "地図", "レイヤの追加", "XYZタイル", "座標参照系", "設定", "ヘルプ情報", "終了"
@@ -32,12 +32,12 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
     for (u32 i = 0; i < TabNames.size(); i++) {
         auto label = TextBlock::New(100, TabY[i], TabNames[i]);
-        label->SetColor(i == this->focused_tab ? Cyan : White);
+        label->SetColor(i == this->focused_tab ? Highlight : White);
         this->tab_labels[i] = label;
         this->Add(label);
     }
 
-    this->focus_bar = Rectangle::New(68, TabY[0] - 12, 5, 58, Cyan);
+    this->focus_bar = Rectangle::New(68, TabY[0] - 12, 5, 58, Highlight);
     this->Add(this->focus_bar);
     this->Add(Rectangle::New(64, 278, 302, 1, Divider));
     this->Add(Rectangle::New(64, 565, 302, 1, Divider));
@@ -45,7 +45,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
     this->Add(Rectangle::New(490, 145, 1400, 810, Panel));
     this->active_number = TextBlock::New(1120, 470, "1");
-    this->active_number->SetColor(Cyan);
+    this->active_number->SetColor(Highlight);
     this->Add(this->active_number);
 
     const std::array<std::string, 9> help_lines = {
@@ -62,7 +62,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     const std::array<s32, 9> help_y = { 240, 310, 410, 475, 540, 605, 695, 760, 825 };
     for (u32 i = 0; i < help_lines.size(); i++) {
         auto line = TextBlock::New(560, help_y[i], help_lines[i]);
-        line->SetColor((i == 2 || i == 6) ? Cyan : White);
+        line->SetColor((i == 2 || i == 6) ? Highlight : White);
         line->SetVisible(false);
         this->help_text[i] = line;
         this->Add(line);
@@ -116,7 +116,7 @@ void HomeScreen::SetExitCallback(std::function<void()> callback) {
 
 void HomeScreen::UpdateTabVisuals() {
     for (u32 i = 0; i < this->tab_labels.size(); i++) {
-        this->tab_labels[i]->SetColor(i == this->focused_tab ? Cyan : White);
+        this->tab_labels[i]->SetColor(i == this->focused_tab ? Highlight : White);
     }
     this->focus_bar->SetY(TabY[this->focused_tab] - 12);
 }
