@@ -48,6 +48,7 @@ ROMFS	:=	romfs
 APP_TITLE   := QGIS Nx
 APP_AUTHOR  := Sakamochanq
 APP_VERSION := 1.0.1
+DEFINES     += -DQGIS_NX_VERSION=\"$(APP_VERSION)\"
 ICON        := assets/icon.jpg	# JPEG Only, 256x256
 
 #---------------------------------------------------------------------------------

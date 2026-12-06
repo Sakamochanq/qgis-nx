@@ -1,5 +1,9 @@
 #include "HomeScreen.hpp"
 
+#ifndef QGIS_NX_VERSION
+#define QGIS_NX_VERSION "unknown"
+#endif
+
 namespace {
     constexpr pu::ui::Color Background = { 39, 39, 39, 255 };
     constexpr pu::ui::Color Sidebar = { 43, 43, 43, 255 };
@@ -43,6 +47,26 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->active_number->SetColor(Cyan);
     this->Add(this->active_number);
 
+    const std::array<std::string, 9> help_lines = {
+        std::string("QGIS Nx by Sakamochanq - Ver. ") + QGIS_NX_VERSION,
+        "Source: https://github.com/Sakamochanq/qgis-nx",
+        "Library:",
+        "- SwitchBrew/libnx",
+        "- XorTroll/Plutonium",
+        "- devkitPro/switch-example",
+        "Contributors:",
+        "- Sakamochanq",
+        "- GPT-6-Luna"
+    };
+    const std::array<s32, 9> help_y = { 240, 310, 410, 475, 540, 605, 695, 760, 825 };
+    for (u32 i = 0; i < help_lines.size(); i++) {
+        auto line = TextBlock::New(560, help_y[i], help_lines[i]);
+        line->SetColor((i == 2 || i == 6) ? Cyan : White);
+        line->SetVisible(false);
+        this->help_text[i] = line;
+        this->Add(line);
+    }
+
     this->Add(Rectangle::New(30, 1000, 1860, 2, White));
 
     this->SetOnInput([this](const u64 down, const u64, const u64, const pu::ui::TouchPoint touch) {
@@ -70,7 +94,14 @@ void HomeScreen::MoveFocus(const s32 offset) {
 void HomeScreen::ActivateTab(const u32 index) {
     if (index >= TabNames.size()) return;
     this->focused_tab = index;
-    this->active_number->SetText(std::to_string(index + 1));
+    const bool is_help_tab = index == TabNames.size() - 1;
+    this->active_number->SetVisible(!is_help_tab);
+    for (u32 i = 0; i < this->help_text.size(); i++) {
+        this->help_text[i]->SetVisible(is_help_tab);
+    }
+    if (!is_help_tab) {
+        this->active_number->SetText(std::to_string(index + 1));
+    }
     this->UpdateTabVisuals();
 }
 
