@@ -25,7 +25,7 @@ SplashScreen::SplashScreen() : pu::ui::Layout() {
     title->SetColor(White);
     this->Add(title);
 
-    auto subtitle = TextBlock::New(744, 392, "Not Long term Release :)");
+    auto subtitle = TextBlock::New(744, 392, "Developing by Sakamochanq");
     subtitle->SetColor(Muted);
     this->Add(subtitle);
 
@@ -44,7 +44,7 @@ SplashScreen::SplashScreen() : pu::ui::Layout() {
     this->progress_text->SetColor(Teal);
     this->Add(this->progress_text);
 
-    auto footer = TextBlock::New(420, 780, "Developing by Sakamochanq");
+    auto footer = TextBlock::New(420, 780, "Not Long term Release :)");
     footer->SetColor(Muted);
     this->Add(footer);
 }
