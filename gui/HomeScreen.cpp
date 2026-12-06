@@ -12,10 +12,10 @@ namespace {
     constexpr pu::ui::Color Divider = { 83, 85, 88, 255 };
     constexpr pu::ui::Color Cyan = { 83, 203, 224, 255 };
 
-    constexpr std::array<const char *, 6> TabNames = {
-        "地図", "レイヤの追加", "XYZタイル", "座標参照系", "設定", "ヘルプ情報"
+    constexpr std::array<const char *, 7> TabNames = {
+        "地図", "レイヤの追加", "XYZタイル", "座標参照系", "設定", "ヘルプ情報", "終了"
     };
-    constexpr std::array<s32, 6> TabY = { 205, 315, 405, 495, 615, 715 };
+    constexpr std::array<s32, 7> TabY = { 205, 315, 405, 495, 615, 715, 860 };
 }
 
 HomeScreen::HomeScreen() : pu::ui::Layout() {
@@ -41,6 +41,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(this->focus_bar);
     this->Add(Rectangle::New(64, 278, 302, 1, Divider));
     this->Add(Rectangle::New(64, 565, 302, 1, Divider));
+    this->Add(Rectangle::New(64, 820, 302, 1, Divider));
 
     this->Add(Rectangle::New(490, 145, 1400, 810, Panel));
     this->active_number = TextBlock::New(1120, 470, "1");
@@ -94,7 +95,11 @@ void HomeScreen::MoveFocus(const s32 offset) {
 void HomeScreen::ActivateTab(const u32 index) {
     if (index >= TabNames.size()) return;
     this->focused_tab = index;
-    const bool is_help_tab = index == TabNames.size() - 1;
+    if (index == TabNames.size() - 1) {
+        if (this->exit_callback) this->exit_callback();
+        return;
+    }
+    const bool is_help_tab = index == TabNames.size() - 2;
     this->active_number->SetVisible(!is_help_tab);
     for (u32 i = 0; i < this->help_text.size(); i++) {
         this->help_text[i]->SetVisible(is_help_tab);
@@ -103,6 +108,10 @@ void HomeScreen::ActivateTab(const u32 index) {
         this->active_number->SetText(std::to_string(index + 1));
     }
     this->UpdateTabVisuals();
+}
+
+void HomeScreen::SetExitCallback(std::function<void()> callback) {
+    this->exit_callback = callback;
 }
 
 void HomeScreen::UpdateTabVisuals() {

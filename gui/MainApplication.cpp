@@ -8,13 +8,11 @@ void MainApplication::OnLoad() {
     this->joycon_led.Start();
     this->splash_screen = SplashScreen::New();
     this->home_screen = HomeScreen::New();
+    this->home_screen->SetExitCallback([this]() { this->Close(); });
     this->splash_started_at = armGetSystemTick();
     this->LoadLayout(this->splash_screen);
 
-    this->SetOnInput([this](const u64 down, const u64, const u64, const pu::ui::TouchPoint) {
-        if (down & HidNpadButton_Plus) {
-            this->Close();
-        }
+    this->SetOnInput([this](const u64, const u64, const u64, const pu::ui::TouchPoint) {
         this->Update();
     });
 }
