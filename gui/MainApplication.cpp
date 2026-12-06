@@ -1,0 +1,40 @@
+#include "MainApplication.hpp"
+
+namespace {
+    constexpr u64 SplashDurationMs = 5000;
+}
+
+void MainApplication::OnLoad() {
+    this->joycon_led.Start();
+    this->splash_screen = SplashScreen::New();
+    this->home_screen = HomeScreen::New();
+    this->home_screen->SetExitCallback([this]() { this->Close(); });
+    this->splash_started_at = armGetSystemTick();
+    this->LoadLayout(this->splash_screen);
+
+    this->SetOnInput([this](const u64, const u64, const u64, const pu::ui::TouchPoint) {
+        this->Update();
+    });
+}
+
+void MainApplication::Update() {
+    this->joycon_led.Update();
+    if (this->splash_finished) {
+        return;
+    }
+
+    const u64 elapsed_ticks = armGetSystemTick() - this->splash_started_at;
+    const u64 elapsed_ms = armTicksToNs(elapsed_ticks) / 1000000;
+    const u64 clamped_ms = elapsed_ms > SplashDurationMs ? SplashDurationMs : elapsed_ms;
+    const u32 progress = static_cast<u32>((clamped_ms * 100) / SplashDurationMs);
+    this->splash_screen->SetProgress(progress);
+
+    if (elapsed_ms >= SplashDurationMs) {
+        this->splash_finished = true;
+        this->LoadLayout(this->home_screen);
+    }
+}
+
+void MainApplication::Shutdown() {
+    this->joycon_led.Stop();
+}

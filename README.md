@@ -8,28 +8,9 @@
 
 <div align="center">
   <a href=""#">
-    <img src="./.github/screenie/screenie.jpg" width="500px">
+    <img src="./.github/screenie/screenie.gif" width="500px">
   </a>
 </div>
-
-<br>
-<br>
-
-
-### ToDo / Roadmap
-
-#### Core Features & Rendering
-- [ ] Render OpenStreetMap (OSM) tiles using cURL
-- [ ] Implement layer management
-- [ ] Load Shapefiles (.shp) including metadata
-- [ ] Render polygons and lines
-- [ ] Support Coordinate Reference Systems (CRS)
-
-#### GUI & Controls
-- [ ] Create a QGIS-like GUI
-- [ ] Implement an attribute table
-- [ ] Add Joy-Con controller support
-
 
 <br>
 <br>
