@@ -51,6 +51,8 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
     this->map_canvas = std::make_unique<MapCanvas>(*this, 515, 170, 930, 760);
     this->layer_control = std::make_unique<LayerControl>(*this, 1470, 170, 390, 760);
+    this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
+    this->xyz_tile_tab->SetVisible(false);
 
     const std::array<std::string, 9> help_lines = {
         std::string("QGIS Nx by Sakamochanq - Ver. ") + QGIS_NX_VERSION,
@@ -78,16 +80,18 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
         if (down & HidNpadButton_Up) this->MoveFocus(-1);
         if (down & HidNpadButton_Down) this->MoveFocus(1);
         if (down & HidNpadButton_A) this->ActivateTab(this->focused_tab);
-        if (this->active_tab == 0) {
-            this->map_canvas->HandleControllerInput(down, held);
-        }
-
         for (u32 i = 0; i < TabY.size(); i++) {
             if (touch.HitsRegion(64, TabY[i] - 20, 302, 72)) {
                 this->focused_tab = i;
                 this->ActivateTab(i);
                 break;
             }
+        }
+
+        if (this->active_tab == 0) {
+            this->map_canvas->HandleControllerInput(down, held);
+        } else if (this->active_tab == 2) {
+            this->xyz_tile_tab->HandleInput(down, held, touch);
         }
     });
 }
@@ -108,15 +112,16 @@ void HomeScreen::ActivateTab(const u32 index) {
     }
     this->active_tab = index;
     const bool is_help_tab = index == TabNames.size() - 2;
-    this->active_number->SetVisible(!is_help_tab);
+    const bool is_map_tab = index == 0;
+    const bool is_xyz_tab = index == 2;
     for (u32 i = 0; i < this->help_text.size(); i++) {
         this->help_text[i]->SetVisible(is_help_tab);
     }
-    const bool is_map_tab = index == 0;
     this->map_canvas->SetVisible(is_map_tab);
     this->layer_control->SetVisible(is_map_tab);
-    this->active_number->SetVisible(!is_map_tab && !is_help_tab);
-    if (!is_map_tab && !is_help_tab) {
+    this->xyz_tile_tab->SetVisible(is_xyz_tab);
+    this->active_number->SetVisible(!is_map_tab && !is_help_tab && !is_xyz_tab);
+    if (!is_map_tab && !is_help_tab && !is_xyz_tab) {
         this->active_number->SetText(std::to_string(index + 1));
     }
     this->UpdateTabVisuals();
@@ -124,6 +129,10 @@ void HomeScreen::ActivateTab(const u32 index) {
 
 void HomeScreen::SetExitCallback(std::function<void()> callback) {
     this->exit_callback = callback;
+}
+
+void HomeScreen::SetDialogCallback(XyzTileTab::DialogCallback callback) {
+    this->xyz_tile_tab->SetDialogCallback(callback);
 }
 
 void HomeScreen::UpdateTabVisuals() {

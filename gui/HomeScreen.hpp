@@ -6,6 +6,7 @@
 #include <memory>
 #include "components/LayerControl.hpp"
 #include "components/MapCanvas.hpp"
+#include "tabs/XyzTileTab.hpp"
 
 class HomeScreen : public pu::ui::Layout {
 public:
@@ -13,6 +14,7 @@ public:
     PU_SMART_CTOR(HomeScreen)
 
     void SetExitCallback(std::function<void()> callback);
+    void SetDialogCallback(XyzTileTab::DialogCallback callback);
 
 private:
     void MoveFocus(const s32 offset);
@@ -28,4 +30,5 @@ private:
     std::function<void()> exit_callback;
     std::unique_ptr<MapCanvas> map_canvas;
     std::unique_ptr<LayerControl> layer_control;
+    std::unique_ptr<XyzTileTab> xyz_tile_tab;
 };
