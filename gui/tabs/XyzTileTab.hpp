@@ -11,10 +11,12 @@ public:
     using DialogCallback = std::function<s32(
         const std::string &, const std::string &, const std::vector<std::string> &, const bool
     )>;
+    using LayerCallback = std::function<void(const std::string &, const std::string &)>;
 
     XyzTileTab(pu::ui::Layout &layout, const s32 x, const s32 y, const s32 width, const s32 height);
     void SetVisible(const bool visible);
     void SetDialogCallback(DialogCallback callback);
+    void SetLayerCallback(LayerCallback callback);
     bool HandleInput(const u64 buttons_down, const u64 buttons_held, const pu::ui::TouchPoint touch);
 
 private:
@@ -50,6 +52,7 @@ private:
     std::string input_title;
     std::string input_url;
     DialogCallback dialog_callback;
+    LayerCallback layer_callback;
     std::vector<Source> sources;
     std::vector<Row> rows;
     std::vector<pu::ui::elm::Element::Ref> static_elements;

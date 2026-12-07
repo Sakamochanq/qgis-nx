@@ -53,6 +53,10 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->layer_control = std::make_unique<LayerControl>(*this, 1470, 170, 390, 760);
     this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
     this->xyz_tile_tab->SetVisible(false);
+    this->xyz_tile_tab->SetLayerCallback([this](const std::string &name, const std::string &url) {
+        this->AddXyzLayer(name, url);
+    });
+    this->xyz_tile_service = std::make_unique<XyzTileService>();
 
     const std::array<std::string, 9> help_lines = {
         std::string("QGIS Nx by Sakamochanq - Ver. ") + QGIS_NX_VERSION,
@@ -118,6 +122,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                 }
             }
         }
+        this->UpdateTileLayer();
     });
 }
 
@@ -159,7 +164,66 @@ void HomeScreen::SetExitCallback(std::function<void()> callback) {
 }
 
 void HomeScreen::SetDialogCallback(XyzTileTab::DialogCallback callback) {
+    this->dialog_callback = callback;
     this->xyz_tile_tab->SetDialogCallback(callback);
+}
+
+void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
+    this->layer_control->AddLayer(name, url);
+    const auto &layer = this->layer_control->GetLayers().back();
+    this->active_xyz_name = layer.name;
+    this->active_xyz_url = layer.url;
+    this->requested_xyz_url.clear();
+    this->view_change_pending = false;
+    if (name == "OpenStreetMap") this->map_canvas->SetAttribution("© OpenStreetMap contributors · openstreetmap.org/copyright");
+    else if (name == "Google Map") this->map_canvas->SetAttribution("Google Maps");
+    else if (name.find("地理院") != std::string::npos) this->map_canvas->SetAttribution("地理院タイル © 国土地理院");
+    else this->map_canvas->SetAttribution(name);
+    this->map_canvas->SetTileStatus("タイルを取得中...");
+}
+
+void HomeScreen::UpdateTileLayer() {
+    if (this->active_xyz_url.empty()) return;
+    DownloadedTileBatch batch{};
+    std::string error;
+    if (this->xyz_tile_service->Poll(batch, error)) {
+        if (!batch.tiles.empty()) {
+            this->map_canvas->SetTileBatch(batch);
+            if (!error.empty()) this->map_canvas->SetTileStatus("一部のタイルを取得できませんでした");
+        } else if (!error.empty()) {
+            this->map_canvas->SetTileStatus("タイルを取得できませんでした");
+            if (this->dialog_callback) {
+                this->dialog_callback(this->active_xyz_name, error, { "OK" }, false);
+            }
+        }
+    }
+
+    const s32 center_x = this->map_canvas->GetCenterX();
+    const s32 center_y = this->map_canvas->GetCenterY();
+    const u32 zoom = this->map_canvas->GetZoomPercent();
+    if (center_x != this->observed_center_x || center_y != this->observed_center_y || zoom != this->observed_zoom) {
+        this->observed_center_x = center_x;
+        this->observed_center_y = center_y;
+        this->observed_zoom = zoom;
+        this->view_change_ticks = armGetSystemTick();
+        this->view_change_pending = true;
+    }
+    if (this->xyz_tile_service->IsBusy() ||
+        (this->requested_xyz_url == this->active_xyz_url && this->requested_center_x == center_x &&
+         this->requested_center_y == center_y && this->requested_zoom == zoom)) return;
+
+    if (!this->requested_xyz_url.empty() && this->view_change_pending &&
+        armTicksToNs(armGetSystemTick() - this->view_change_ticks) < 500'000'000ULL) return;
+
+    if (this->xyz_tile_service->Request(this->active_xyz_url, center_x, center_y, zoom,
+                                        this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
+        this->requested_xyz_url = this->active_xyz_url;
+        this->requested_center_x = center_x;
+        this->requested_center_y = center_y;
+        this->requested_zoom = zoom;
+        this->view_change_pending = false;
+        this->map_canvas->SetTileStatus("タイルを取得中...");
+    }
 }
 
 void HomeScreen::UpdateTabVisuals() {

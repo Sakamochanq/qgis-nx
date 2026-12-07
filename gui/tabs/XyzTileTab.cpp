@@ -59,11 +59,11 @@ XyzTileTab::XyzTileTab(pu::ui::Layout &layout, const s32 x, const s32 y, const s
         this->AddElement(element);
     }
 
-    this->sources.push_back({
-        "OpenStreetMap",
-        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        true
-    });
+    this->sources = {
+        { "OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", true },
+        { "Google Map", "https://mt1.google.com/vt/lyrs=r&x={x}&y={y}&z={z}", true },
+        { "地理院タイル（淡色地図）", "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", true }
+    };
     this->UpdateRows();
     this->UpdateFocusVisuals();
 
@@ -89,6 +89,10 @@ void XyzTileTab::SetVisible(const bool visible) {
 
 void XyzTileTab::SetDialogCallback(DialogCallback callback) {
     this->dialog_callback = callback;
+}
+
+void XyzTileTab::SetLayerCallback(LayerCallback callback) {
+    this->layer_callback = callback;
 }
 
 bool XyzTileTab::HandleInput(const u64 buttons_down, const u64 buttons_held, const pu::ui::TouchPoint touch) {
@@ -244,7 +248,9 @@ void XyzTileTab::OpenSelectedSourceDialog() {
         options,
         true
     );
-    if (!source.preset && selection == 1) {
+    if (selection == 0 && this->layer_callback) {
+        this->layer_callback(source.name, source.url);
+    } else if (!source.preset && selection == 1) {
         this->RemoveSource(this->selected_index);
     }
 }
