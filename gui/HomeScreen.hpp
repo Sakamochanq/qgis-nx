@@ -23,6 +23,7 @@ private:
 
     u32 focused_tab = 0;
     u32 active_tab = 0;
+    bool content_focused = false;
     std::array<pu::ui::elm::TextBlock::Ref, 7> tab_labels;
     std::array<pu::ui::elm::TextBlock::Ref, 9> help_text;
     pu::ui::elm::Rectangle::Ref focus_bar;

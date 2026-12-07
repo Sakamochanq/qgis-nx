@@ -77,21 +77,46 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(Rectangle::New(30, 1000, 1860, 2, White));
 
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
-        if (down & HidNpadButton_Up) this->MoveFocus(-1);
-        if (down & HidNpadButton_Down) this->MoveFocus(1);
-        if (down & HidNpadButton_A) this->ActivateTab(this->focused_tab);
+        const bool was_content_focused = this->content_focused;
+        if (!was_content_focused) {
+            if (down & HidNpadButton_Right) {
+                this->content_focused = this->focused_tab == this->active_tab;
+                this->UpdateTabVisuals();
+            }
+            if (down & HidNpadButton_Up) this->MoveFocus(-1);
+            if (down & HidNpadButton_Down) this->MoveFocus(1);
+            if (down & HidNpadButton_A) this->ActivateTab(this->focused_tab);
+        }
         for (u32 i = 0; i < TabY.size(); i++) {
             if (touch.HitsRegion(64, TabY[i] - 20, 302, 72)) {
                 this->focused_tab = i;
+                this->content_focused = false;
                 this->ActivateTab(i);
                 break;
             }
         }
 
         if (this->active_tab == 0) {
-            this->map_canvas->HandleControllerInput(down, held);
+            if (this->active_tab == this->focused_tab && this->content_focused) {
+                if (down & HidNpadButton_Left) {
+                    this->content_focused = false;
+                    this->UpdateTabVisuals();
+                } else {
+                    this->map_canvas->HandleControllerInput(down, held);
+                }
+            }
         } else if (this->active_tab == 2) {
-            this->xyz_tile_tab->HandleInput(down, held, touch);
+            if (this->active_tab == this->focused_tab && ((was_content_focused && this->content_focused) || !touch.IsEmpty())) {
+                if (this->content_focused) {
+                    const bool exit_content = this->xyz_tile_tab->HandleInput(down, held, touch);
+                    if (exit_content) {
+                        this->content_focused = false;
+                        this->UpdateTabVisuals();
+                    }
+                } else {
+                    this->xyz_tile_tab->HandleInput(0, held, touch);
+                }
+            }
         }
     });
 }
@@ -100,12 +125,14 @@ void HomeScreen::MoveFocus(const s32 offset) {
     const s32 next = static_cast<s32>(this->focused_tab) + offset;
     if (next < 0 || next >= static_cast<s32>(TabNames.size())) return;
     this->focused_tab = static_cast<u32>(next);
+    this->content_focused = false;
     this->UpdateTabVisuals();
 }
 
 void HomeScreen::ActivateTab(const u32 index) {
     if (index >= TabNames.size()) return;
     this->focused_tab = index;
+    this->content_focused = false;
     if (index == TabNames.size() - 1) {
         if (this->exit_callback) this->exit_callback();
         return;
@@ -137,7 +164,8 @@ void HomeScreen::SetDialogCallback(XyzTileTab::DialogCallback callback) {
 
 void HomeScreen::UpdateTabVisuals() {
     for (u32 i = 0; i < this->tab_labels.size(); i++) {
-        this->tab_labels[i]->SetColor(i == this->focused_tab ? Highlight : White);
+        this->tab_labels[i]->SetColor(!this->content_focused && i == this->focused_tab ? Highlight : White);
     }
     this->focus_bar->SetY(TabY[this->focused_tab] - 12);
+    this->focus_bar->SetVisible(!this->content_focused);
 }

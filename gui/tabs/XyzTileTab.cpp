@@ -22,7 +22,7 @@ XyzTileTab::XyzTileTab(pu::ui::Layout &layout, const s32 x, const s32 y, const s
     auto left_divider = Rectangle::New(x + 20, y + 76, 520, 1, Divider);
     auto title_label = TextBlock::New(x + 28, y + 108, "タイトル");
     title_label->SetColor(Muted);
-    auto title_field = Rectangle::New(x + 24, y + 166, 512, 68, PanelDark);
+    this->title_field = Rectangle::New(x + 24, y + 166, 512, 68, PanelDark);
     this->title_value = TextBlock::New(x + 42, y + 187, "タイトルを入力");
     this->title_value->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->title_value->SetColor(Muted);
@@ -30,12 +30,12 @@ XyzTileTab::XyzTileTab(pu::ui::Layout &layout, const s32 x, const s32 y, const s
 
     auto url_label = TextBlock::New(x + 28, y + 265, "URL");
     url_label->SetColor(Muted);
-    auto url_field = Rectangle::New(x + 24, y + 323, 512, 68, PanelDark);
+    this->url_field = Rectangle::New(x + 24, y + 323, 512, 68, PanelDark);
     this->url_value = TextBlock::New(x + 42, y + 344, "https://.../{z}/{x}/{y}.png");
     this->url_value->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->url_value->SetColor(Muted);
     this->url_value->SetClampWidth(475);
-    auto add_button = Rectangle::New(x + 24, y + 431, 512, 76, Highlight);
+    this->add_button = Rectangle::New(x + 24, y + 431, 512, 76, Highlight);
     auto add_label = TextBlock::New(0, 0, "登録");
     add_label->SetColor(PanelDark);
     add_label->SetX(x + 24 + (512 - add_label->GetWidth()) / 2);
@@ -51,8 +51,8 @@ XyzTileTab::XyzTileTab(pu::ui::Layout &layout, const s32 x, const s32 y, const s
     this->empty_state->SetColor(Muted);
 
     this->static_elements = {
-        left_panel, left_title, left_divider, title_label, title_field, this->title_value,
-        url_label, url_field, this->url_value, add_button, add_label,
+        left_panel, left_title, left_divider, title_label, this->title_field, this->title_value,
+        url_label, this->url_field, this->url_value, this->add_button, add_label,
         this->list_panel, list_title, list_divider, this->empty_state
     };
     for (const auto &element : this->static_elements) {
@@ -65,6 +65,7 @@ XyzTileTab::XyzTileTab(pu::ui::Layout &layout, const s32 x, const s32 y, const s
         true
     });
     this->UpdateRows();
+    this->UpdateFocusVisuals();
 
 }
 
@@ -83,23 +84,51 @@ void XyzTileTab::SetVisible(const bool visible) {
         row.url->SetVisible(visible);
     }
     this->UpdateRows();
+    this->UpdateFocusVisuals();
 }
 
 void XyzTileTab::SetDialogCallback(DialogCallback callback) {
     this->dialog_callback = callback;
 }
 
-void XyzTileTab::HandleInput(const u64 buttons_down, const u64 buttons_held, const pu::ui::TouchPoint touch) {
-    if (buttons_down & HidNpadButton_StickRUp) {
-        if (this->selected_index > 0) this->selected_index--;
+bool XyzTileTab::HandleInput(const u64 buttons_down, const u64 buttons_held, const pu::ui::TouchPoint touch) {
+    const u32 last_focus = 2 + static_cast<u32>(this->sources.size());
+    bool escape_to_sidebar = false;
+    if (buttons_down & HidNpadButton_Up) {
+        if (this->focused_control > 0) this->focused_control--;
+        if (this->focused_control >= 3) this->selected_index = this->focused_control - 3;
         this->UpdateRows();
+        this->UpdateFocusVisuals();
     }
-    if (buttons_down & HidNpadButton_StickRDown) {
-        if (this->selected_index + 1 < this->sources.size()) this->selected_index++;
+    if (buttons_down & HidNpadButton_Down) {
+        if (this->focused_control < 2) this->focused_control++;
+        else if (this->focused_control == 2 && !this->sources.empty()) this->focused_control = 3 + this->selected_index;
+        else if (this->focused_control >= 3 && this->focused_control < last_focus) this->focused_control++;
+        if (this->focused_control >= 3) this->selected_index = this->focused_control - 3;
         this->UpdateRows();
+        this->UpdateFocusVisuals();
     }
-    if (buttons_down & HidNpadButton_B) {
-        this->OpenSelectedSourceDialog();
+    if (buttons_down & HidNpadButton_Right) {
+        if (this->focused_control < 3 && !this->sources.empty()) {
+            this->focused_control = 3 + this->selected_index;
+            this->UpdateFocusVisuals();
+        }
+    }
+    if (buttons_down & HidNpadButton_Left) {
+        if (this->focused_control >= 3) {
+            this->focused_control = this->selected_index == 0 ? 0 : (this->selected_index == 1 ? 1 : 2);
+            this->UpdateFocusVisuals();
+        } else {
+            escape_to_sidebar = true;
+        }
+    }
+    if (buttons_down & HidNpadButton_A) {
+        switch (this->focused_control) {
+            case 0: this->OpenTitleKeyboard(); break;
+            case 1: this->OpenUrlKeyboard(); break;
+            case 2: this->AddCustomSource(); break;
+            default: this->OpenSelectedSourceDialog(); break;
+        }
     }
 
     const bool touch_down = !touch.IsEmpty();
@@ -110,8 +139,10 @@ void XyzTileTab::HandleInput(const u64 buttons_down, const u64 buttons_held, con
                     this->rows[i].background->GetY(),
                     this->rows[i].background->GetWidth(),
                     this->rows[i].background->GetHeight())) {
-                this->selected_index = this->first_visible_index + i;
+                this->selected_index = i;
+                this->focused_control = 3 + i;
                 this->UpdateRows();
+                this->UpdateFocusVisuals();
                 this->OpenSelectedSourceDialog();
                 break;
             }
@@ -120,15 +151,30 @@ void XyzTileTab::HandleInput(const u64 buttons_down, const u64 buttons_held, con
         const s32 base_x = this->static_elements[0]->GetX();
         const s32 base_y = this->static_elements[0]->GetY();
         if (touch.HitsRegion(base_x + 24, base_y + 166, 512, 68)) {
+            this->focused_control = 0;
+            this->UpdateFocusVisuals();
             this->OpenTitleKeyboard();
         } else if (touch.HitsRegion(base_x + 24, base_y + 323, 512, 68)) {
+            this->focused_control = 1;
+            this->UpdateFocusVisuals();
             this->OpenUrlKeyboard();
         } else if (touch.HitsRegion(base_x + 24, base_y + 431, 512, 76)) {
+            this->focused_control = 2;
+            this->UpdateFocusVisuals();
             this->AddCustomSource();
         }
     }
     this->touch_was_down = touch_down;
     (void)buttons_held;
+    return escape_to_sidebar;
+}
+
+void XyzTileTab::UpdateFocusVisuals() {
+    const pu::ui::Color focused = { 57, 64, 67, 255 };
+    this->title_field->SetColor(this->focused_control == 0 ? focused : PanelDark);
+    this->url_field->SetColor(this->focused_control == 1 ? focused : PanelDark);
+    this->add_button->SetColor(this->focused_control == 2 ? White : Highlight);
+    this->list_panel->SetColor(this->focused_control >= 3 ? focused : Panel);
 }
 
 void XyzTileTab::OpenUrlKeyboard() {
@@ -179,7 +225,10 @@ void XyzTileTab::AddCustomSource() {
     this->url_value->SetText("https://.../{z}/{x}/{y}.png");
     this->url_value->SetColor(Muted);
     this->selected_index = this->sources.size() - 1;
+    this->focused_control = 2 + static_cast<u32>(this->sources.size());
     this->UpdateRows();
+    this->UpdateFocusVisuals();
+    this->UpdateFocusVisuals();
 }
 
 void XyzTileTab::OpenSelectedSourceDialog() {
