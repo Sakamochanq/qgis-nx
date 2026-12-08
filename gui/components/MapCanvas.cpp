@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 
 namespace {
     constexpr pu::ui::Color CanvasBorder = { 81, 86, 89, 255 };
@@ -33,17 +34,17 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->view_status = pu::ui::elm::TextBlock::New(0, 0, "XY: 0, 0 ZM: 100%");
     this->view_status->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->view_status->SetColor(StatusText);
-    this->view_status->SetX(x + 20);
-    this->view_status->SetY(y + height - 20 - this->view_status->GetHeight());
-    this->attribution = pu::ui::elm::TextBlock::New(x + width - 575, y + height - 30, "");
+    this->view_status->SetX(x + 24);
+    this->view_status->SetY(y + 17);
+    this->attribution = pu::ui::elm::TextBlock::New(x + 24, y + height - 40, "");
     this->attribution->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->attribution->SetColor(StatusText);
-    this->attribution->SetClampWidth(560);
-    this->tile_status = pu::ui::elm::TextBlock::New(x + 20, y + 20, "");
+    this->attribution->SetClampWidth(536);
+    this->tile_status = pu::ui::elm::TextBlock::New(x + 24, y + 47, "");
     this->tile_status->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->tile_status->SetColor(StatusText);
     this->elements = { border, canvas, reticle_horizontal, reticle_vertical,
-                       this->view_status, this->attribution, this->tile_status };
+                       this->view_status, this->tile_status, this->attribution };
     for (const auto &element : this->elements) {
         layout.Add(element);
     }
@@ -172,7 +173,12 @@ bool MapCanvas::HasTileCoverage(const std::string &source_key) const {
 }
 
 void MapCanvas::SetAttribution(const std::string &text) {
-    this->attribution->SetText(text);
+    const std::time_t now = std::time(nullptr);
+    std::tm local_time = {};
+    localtime_r(&now, &local_time);
+    char year[16];
+    std::snprintf(year, sizeof(year), "%04d", local_time.tm_year + 1900);
+    this->attribution->SetText(std::string(year) + " © " + text);
 }
 
 void MapCanvas::SetTileStatus(const std::string &text) {

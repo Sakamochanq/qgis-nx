@@ -174,10 +174,7 @@ void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
     this->active_xyz_name = layer.name;
     this->active_xyz_url = layer.url;
     this->requested_xyz_url.clear();
-    if (name == "OpenStreetMap") this->map_canvas->SetAttribution("© OpenStreetMap contributors · openstreetmap.org/copyright");
-    else if (name == "Google Map") this->map_canvas->SetAttribution("Google Maps");
-    else if (name.find("地理院") != std::string::npos) this->map_canvas->SetAttribution("地理院タイル © 国土地理院");
-    else this->map_canvas->SetAttribution(name);
+    this->map_canvas->SetAttribution(name);
     this->map_canvas->SetTileStatus("タイルを取得中...");
 }
 
