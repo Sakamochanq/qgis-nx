@@ -8,7 +8,7 @@
 
 <div align="center">
   <a href=""#">
-    <img src="./.github/screenie/screenie.gif" width="500px">
+    <img src="./.github/screenie/screenie.png" width="500px">
   </a>
 </div>
 
