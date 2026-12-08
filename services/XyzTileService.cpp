@@ -4,12 +4,16 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <mutex>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
     constexpr double TilePixels = 256.0;
     constexpr std::time_t CacheTtlSeconds = 7 * 24 * 60 * 60;
+    constexpr size_t MaxTileBytes = 4 * 1024 * 1024;
+    constexpr size_t DownloadWorkers = 3;
+    std::mutex CacheWriteMutex;
 
     struct Buffer {
         std::vector<unsigned char> bytes;
@@ -18,6 +22,7 @@ namespace {
     size_t WriteData(char *data, size_t size, size_t count, void *context) {
         const size_t length = size * count;
         auto *buffer = static_cast<Buffer *>(context);
+        if (length > MaxTileBytes - std::min(MaxTileBytes, buffer->bytes.size())) return 0;
         buffer->bytes.insert(buffer->bytes.end(), data, data + length);
         return length;
     }
@@ -110,7 +115,7 @@ XyzTileService::~XyzTileService() {
     if (this->socket_initialized) socketExit();
 }
 
-bool XyzTileService::Request(const std::string &url_template, const s32 center_x, const s32 center_y,
+bool XyzTileService::Request(const std::string &url_template, const double center_x, const double center_y,
                              const u32 zoom_percent, const s32 width, const s32 height) {
     std::lock_guard<std::mutex> lock(this->mutex);
     if (this->busy || url_template.empty() || width <= 0 || height <= 0) return false;
@@ -133,20 +138,23 @@ bool XyzTileService::Request(const std::string &url_template, const s32 center_x
         return false;
     }
 
-    const double continuous_zoom = 2.0 + std::log2(std::max(1U, zoom_percent) / 100.0);
+    const double continuous_zoom = MapTileBaseZoom + std::log2(std::max(1U, zoom_percent) / 100.0);
+    // Use the nearest native XYZ level and scale the tiles for the fractional
+    // part of the view zoom. This avoids requesting a large, wasteful tile grid.
     const s32 zoom = std::clamp(static_cast<s32>(std::lround(continuous_zoom)), 0, 19);
     const double scale = std::pow(2.0, continuous_zoom - zoom);
     const double tile_size = TilePixels * scale;
     const double world_size = TilePixels * std::pow(2.0, continuous_zoom);
-    const double left = world_size / 2.0 + center_x - width / 2.0;
-    const double top = world_size / 2.0 + center_y - height / 2.0;
+    const double pan_scale = std::pow(2.0, continuous_zoom - MapTileBaseZoom);
+    const double left = world_size / 2.0 + center_x * pan_scale - width / 2.0;
+    const double top = world_size / 2.0 + center_y * pan_scale - height / 2.0;
     const s32 first_x = static_cast<s32>(std::floor(left / tile_size));
     const s32 first_y = static_cast<s32>(std::floor(top / tile_size));
     const s32 last_x = static_cast<s32>(std::floor((left + width - 1) / tile_size));
     const s32 last_y = static_cast<s32>(std::floor((top + height - 1) / tile_size));
     const s32 tile_count = 1 << zoom;
 
-    DownloadedTileBatch batch = { zoom, width, height, left, top, tile_size, {} };
+    DownloadedTileBatch batch = { zoom, width, height, left, top, tile_size, url_template, {} };
     std::vector<TileRequest> requests;
     for (s32 y = first_y; y <= last_y; y++) {
         if (y < 0 || y >= tile_count) continue;
@@ -160,22 +168,30 @@ bool XyzTileService::Request(const std::string &url_template, const s32 center_x
     this->busy = true;
     this->ready = false;
     this->result_error.clear();
+    this->result = batch;
+    this->result.tiles.clear();
     this->worker = std::thread(&XyzTileService::Download, this, url_template, std::move(batch), std::move(requests));
     return true;
 }
 
 void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vector<TileRequest> requests) {
+    std::atomic<size_t> next_request{ 0 };
+    std::mutex error_mutex;
     std::string error;
-    for (const auto &request : requests) {
-        if (this->cancel.load()) break;
+    auto download_worker = [&]() {
+      while (!this->cancel.load()) {
+        const size_t request_index = next_request.fetch_add(1);
+        if (request_index >= requests.size()) break;
+        const auto &request = requests[request_index];
         const std::string cache_path = CachePath(request.url);
         const bool cache_allowed = request.url.find("google.com") == std::string::npos;
         DownloadedTile tile = { request.x, request.y, {} };
         if (!cache_allowed || !ReadCache(cache_path, tile.bytes)) {
             CURL *curl = curl_easy_init();
             if (!curl) {
-                error = "HTTP初期化に失敗しました";
-                break;
+                std::lock_guard<std::mutex> error_lock(error_mutex);
+                if (error.empty()) error = "HTTP初期化に失敗しました";
+                continue;
             }
             Buffer buffer;
             char curl_error[CURL_ERROR_SIZE] = {};
@@ -185,6 +201,7 @@ void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vecto
             curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 4L);
             curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
             curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 12000L);
+            curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(MaxTileBytes));
             curl_easy_setopt(curl, CURLOPT_USERAGENT, "QGIS-Nx/1.0.1 (+https://github.com/Sakamochanq/qgis-nx)");
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteData);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
@@ -197,7 +214,9 @@ void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vecto
             curl_easy_cleanup(curl);
             if (code != CURLE_OK || response != 200 || buffer.bytes.size() < 8 ||
                 buffer.bytes[0] != 0x89 || buffer.bytes[1] != 'P' || buffer.bytes[2] != 'N' || buffer.bytes[3] != 'G') {
-                if (error.empty() && !this->cancel.load()) {
+                if (!this->cancel.load()) {
+                    std::lock_guard<std::mutex> error_lock(error_mutex);
+                    if (!error.empty()) continue;
                     if (code != CURLE_OK) {
                         error = std::string("通信に失敗しました: ") + (curl_error[0] ? curl_error : curl_easy_strerror(code));
                     } else {
@@ -207,13 +226,34 @@ void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vecto
                 continue;
             }
             tile.bytes = std::move(buffer.bytes);
-            if (cache_allowed) WriteCache(cache_path, tile.bytes);
+            if (cache_allowed) {
+                std::lock_guard<std::mutex> cache_lock(CacheWriteMutex);
+                WriteCache(cache_path, tile.bytes);
+            }
         }
-        batch.tiles.push_back(std::move(tile));
-    }
+        {
+            std::lock_guard<std::mutex> lock(this->mutex);
+            this->result.tiles.push_back(std::move(tile));
+            this->ready = true;
+        }
+      }
+    };
+
+    std::vector<std::thread> workers;
+    const size_t worker_count = std::min(DownloadWorkers, requests.size());
+    workers.reserve(worker_count);
+    for (size_t i = 0; i < worker_count; i++) workers.emplace_back(download_worker);
+    for (auto &thread : workers) thread.join();
+
     {
         std::lock_guard<std::mutex> lock(this->mutex);
-        this->result = std::move(batch);
+        this->result.zoom = batch.zoom;
+        this->result.width = batch.width;
+        this->result.height = batch.height;
+        this->result.left = batch.left;
+        this->result.top = batch.top;
+        this->result.tile_size = batch.tile_size;
+        this->result.source_key = batch.source_key;
         this->result_error = error;
         this->busy = false;
         this->ready = true;
@@ -224,7 +264,8 @@ bool XyzTileService::Poll(DownloadedTileBatch &batch, std::string &error) {
     {
         std::lock_guard<std::mutex> lock(this->mutex);
         if (!this->ready) return false;
-        batch = std::move(this->result);
+        batch = this->result;
+        this->result.tiles.clear();
         error = std::move(this->result_error);
         this->ready = false;
     }

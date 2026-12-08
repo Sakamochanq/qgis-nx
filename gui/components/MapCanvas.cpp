@@ -1,12 +1,21 @@
 #include "MapCanvas.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace {
     constexpr pu::ui::Color CanvasBorder = { 81, 86, 89, 255 };
     constexpr pu::ui::Color CanvasBackground = { 211, 218, 216, 255 };
     constexpr pu::ui::Color Reticle = { 12, 248, 200, 255 };
     constexpr pu::ui::Color StatusText = { 65, 72, 75, 255 };
+    constexpr std::array<u32, 11> ZoomLevels = { 25, 50, 100, 200, 800, 6400, 12800, 25600, 51200, 102400, 204800};
+
+    size_t CurrentZoomIndex(const u32 zoom_percent) {
+        for (size_t i = 0; i < ZoomLevels.size(); i++) {
+            if (ZoomLevels[i] == zoom_percent) return i;
+        }
+        return 2;
+    }
 }
 
 MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32 width, const s32 height)
@@ -38,26 +47,78 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     for (const auto &element : this->elements) {
         layout.Add(element);
     }
+
+    constexpr double Longitude = 139.6917;
+    constexpr double Latitude = 35.6895;
+    constexpr double WorldPixels = 256.0 * (1 << MapTileBaseZoom);
+    constexpr double Pi = 3.14159265358979323846;
+    const double latitude_radians = Latitude * Pi / 180.0;
+    this->center_x = (Longitude + 180.0) / 360.0 * WorldPixels - WorldPixels / 2.0;
+    this->center_y = (0.5 - std::log(std::tan(Pi / 4.0 + latitude_radians / 2.0)) / (2.0 * Pi))
+                   * WorldPixels - WorldPixels / 2.0;
+    this->UpdateViewStatus();
+}
+
+MapCanvas::~MapCanvas() {
+    for (auto &tile : this->cached_tiles) SDL_FreeSurface(tile.surface);
 }
 
 void MapCanvas::SetTileBatch(const DownloadedTileBatch &batch) {
     if (batch.width != this->width || batch.height != this->height) return;
-    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, batch.width, batch.height, 32, SDL_PIXELFORMAT_RGBA32);
-    if (!surface) return;
-    SDL_FillRect(surface, nullptr, SDL_MapRGBA(surface->format, 211, 218, 216, 255));
+    if (this->rendered_source != batch.source_key || this->rendered_zoom != batch.zoom) {
+        for (auto &tile : this->cached_tiles) SDL_FreeSurface(tile.surface);
+        this->cached_tiles.clear();
+        this->rendered_source = batch.source_key;
+        this->rendered_zoom = batch.zoom;
+    }
+
+    if (this->rendered_zoom < 0) return;
+    const s32 tile_count = 1 << this->rendered_zoom;
     for (const auto &tile : batch.tiles) {
+        const s32 canonical_x = ((tile.x % tile_count) + tile_count) % tile_count;
+        const auto found = std::find_if(this->cached_tiles.begin(), this->cached_tiles.end(),
+            [canonical_x, &tile](const CachedTile &cached) { return cached.x == canonical_x && cached.y == tile.y; });
+        if (found != this->cached_tiles.end()) continue;
         SDL_RWops *rw = SDL_RWFromConstMem(tile.bytes.data(), static_cast<int>(tile.bytes.size()));
         if (!rw) continue;
         SDL_Surface *source = IMG_Load_RW(rw, 1);
         if (!source) continue;
+        this->cached_tiles.push_back({ canonical_x, tile.y, source });
+    }
+    if (this->cached_tiles.size() > 128) {
+        const size_t remove_count = this->cached_tiles.size() - 128;
+        for (size_t i = 0; i < remove_count; i++) SDL_FreeSurface(this->cached_tiles[i].surface);
+        this->cached_tiles.erase(this->cached_tiles.begin(), this->cached_tiles.begin() + remove_count);
+    }
+    this->RenderCachedTiles(true);
+}
+
+void MapCanvas::RenderCachedTiles(const bool force) {
+    if (this->cached_tiles.empty() || this->rendered_zoom < 0) return;
+    const u64 now = armGetSystemTick();
+    if (!force && this->last_preview_ticks != 0 && armTicksToNs(now - this->last_preview_ticks) < 50'000'000ULL) return;
+
+    const double continuous_zoom = MapTileBaseZoom + std::log2(this->zoom_percent / 100.0);
+    const double tile_size = 256.0 * std::pow(2.0, continuous_zoom - this->rendered_zoom);
+    const double world_size = 256.0 * std::pow(2.0, continuous_zoom);
+    const double pan_scale = this->zoom_percent / 100.0;
+    const double left = world_size / 2.0 + this->center_x * pan_scale - this->width / 2.0;
+    const double top = world_size / 2.0 + this->center_y * pan_scale - this->height / 2.0;
+    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, this->width, this->height, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) return;
+    SDL_FillRect(surface, nullptr, SDL_MapRGBA(surface->format, 211, 218, 216, 255));
+    const s32 tile_count = 1 << this->rendered_zoom;
+    const double center_tile = (left + this->width / 2.0) / tile_size;
+    for (const auto &tile : this->cached_tiles) {
+        const s32 wrapped_copy = static_cast<s32>(std::lround((center_tile - tile.x) / tile_count));
+        const s32 display_x = tile.x + wrapped_copy * tile_count;
         SDL_Rect destination = {
-            static_cast<int>(std::lround(tile.x * batch.tile_size - batch.left)),
-            static_cast<int>(std::lround(tile.y * batch.tile_size - batch.top)),
-            static_cast<int>(std::lround(batch.tile_size)),
-            static_cast<int>(std::lround(batch.tile_size))
+            static_cast<int>(std::lround(display_x * tile_size - left)),
+            static_cast<int>(std::lround(tile.y * tile_size - top)),
+            static_cast<int>(std::lround(tile_size)),
+            static_cast<int>(std::lround(tile_size))
         };
-        SDL_BlitScaled(source, nullptr, surface, &destination);
-        SDL_FreeSurface(source);
+        SDL_BlitScaled(tile.surface, nullptr, surface, &destination);
     }
     const auto texture = pu::ui::render::ConvertToTexture(surface);
     if (!texture) return;
@@ -76,7 +137,38 @@ void MapCanvas::SetTileBatch(const DownloadedTileBatch &batch) {
         this->tile_image->SetImage(pu::sdl2::TextureHandle::New(texture));
     }
     this->tile_image->SetVisible(true);
+    this->last_preview_ticks = now;
     this->tile_status->SetText("");
+}
+
+bool MapCanvas::HasTileCoverage(const std::string &source_key) const {
+    if (source_key != this->rendered_source || this->cached_tiles.empty() || this->rendered_zoom < 0) return false;
+    const double continuous_zoom = MapTileBaseZoom + std::log2(this->zoom_percent / 100.0);
+    const s32 wanted_zoom = static_cast<s32>(std::lround(continuous_zoom));
+    if (wanted_zoom != this->rendered_zoom) return false;
+
+    const s32 tile_count = 1 << this->rendered_zoom;
+    const double native_world = 256.0 * tile_count;
+    const double pan_scale = std::pow(2.0, this->rendered_zoom - MapTileBaseZoom);
+    const double center_x = native_world / 2.0 + this->center_x * pan_scale;
+    const double center_y = native_world / 2.0 + this->center_y * pan_scale;
+    const double tile_pixel_scale = std::pow(2.0, continuous_zoom - this->rendered_zoom);
+    const double half_width = this->width / (2.0 * tile_pixel_scale);
+    const double half_height = this->height / (2.0 * tile_pixel_scale);
+    const s32 first_x = static_cast<s32>(std::floor((center_x - half_width) / 256.0));
+    const s32 last_x = static_cast<s32>(std::floor((center_x + half_width - 1) / 256.0));
+    const s32 first_y = static_cast<s32>(std::floor((center_y - half_height) / 256.0));
+    const s32 last_y = static_cast<s32>(std::floor((center_y + half_height - 1) / 256.0));
+    for (s32 y = first_y; y <= last_y; y++) {
+        if (y < 0 || y >= tile_count) continue;
+        for (s32 x = first_x; x <= last_x; x++) {
+            const s32 canonical_x = ((x % tile_count) + tile_count) % tile_count;
+            const bool found = std::any_of(this->cached_tiles.begin(), this->cached_tiles.end(),
+                [canonical_x, y](const CachedTile &tile) { return tile.x == canonical_x && tile.y == y; });
+            if (!found) return false;
+        }
+    }
+    return true;
 }
 
 void MapCanvas::SetAttribution(const std::string &text) {
@@ -97,33 +189,48 @@ void MapCanvas::HandleControllerInput(const u64 buttons_down, const u64 buttons_
                      - ((buttons_held & HidNpadButton_StickLUp) ? 1 : 0);
 
     if (move_x != 0 || move_y != 0) {
-        this->center_x += move_x * 4;
-        this->center_y += move_y * 4;
+        constexpr double WorldPixels = 256.0 * (1 << MapTileBaseZoom);
+        const double map_delta = 4.0 * 100.0 / this->zoom_percent;
+        this->center_x += move_x * map_delta;
+        this->center_y += move_y * map_delta;
+        this->center_x = std::fmod(this->center_x + WorldPixels / 2.0, WorldPixels);
+        if (this->center_x < 0.0) this->center_x += WorldPixels;
+        this->center_x -= WorldPixels / 2.0;
+        this->center_y = std::clamp(this->center_y, -WorldPixels / 2.0, WorldPixels / 2.0);
         this->UpdateViewStatus();
     }
 
     if (buttons_down & HidNpadButton_Plus) {
-        if (this->zoom_percent < 800) this->zoom_percent += 25;
+        const size_t index = CurrentZoomIndex(this->zoom_percent);
+        if (index + 1 < ZoomLevels.size()) this->zoom_percent = ZoomLevels[index + 1];
         this->UpdateViewStatus();
     }
     if (buttons_down & HidNpadButton_Minus) {
-        if (this->zoom_percent > 25) this->zoom_percent -= 25;
+        const size_t index = CurrentZoomIndex(this->zoom_percent);
+        if (index > 0) this->zoom_percent = ZoomLevels[index - 1];
         this->UpdateViewStatus();
     }
 }
 
 void MapCanvas::UpdateViewStatus() {
-    this->view_status->SetText(
-        "XY: " + std::to_string(this->center_x) + ", " + std::to_string(this->center_y)
-        + " ZM: " + std::to_string(this->zoom_percent) + "%"
-    );
+    constexpr double WorldPixels = 256.0 * (1 << MapTileBaseZoom);
+    double x = std::fmod(WorldPixels / 2.0 + this->center_x, WorldPixels);
+    if (x < 0) x += WorldPixels;
+    const double y = std::clamp(WorldPixels / 2.0 + this->center_y, 0.0, WorldPixels);
+    const double longitude = x / WorldPixels * 360.0 - 180.0;
+    const double latitude = std::atan(std::sinh(3.14159265358979323846 * (1.0 - 2.0 * y / WorldPixels)))
+                          * 180.0 / 3.14159265358979323846;
+    char status[96];
+    std::snprintf(status, sizeof(status), "XY: %.4f, %.4f ZM: %u%%", longitude, latitude, this->zoom_percent);
+    this->view_status->SetText(status);
+    this->RenderCachedTiles(false);
 }
 
-s32 MapCanvas::GetCenterX() const {
+double MapCanvas::GetCenterX() const {
     return this->center_x;
 }
 
-s32 MapCanvas::GetCenterY() const {
+double MapCanvas::GetCenterY() const {
     return this->center_y;
 }
 

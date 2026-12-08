@@ -30,14 +30,7 @@ private:
     std::string active_xyz_name;
     std::string active_xyz_url;
     std::string requested_xyz_url;
-    s32 requested_center_x = 0;
-    s32 requested_center_y = 0;
-    u32 requested_zoom = 0;
-    s32 observed_center_x = 0;
-    s32 observed_center_y = 0;
-    u32 observed_zoom = 0;
-    u64 view_change_ticks = 0;
-    bool view_change_pending = false;
+    u64 last_tile_request_ticks = 0;
     std::unique_ptr<XyzTileService> xyz_tile_service;
     XyzTileTab::DialogCallback dialog_callback;
     std::array<pu::ui::elm::TextBlock::Ref, 7> tab_labels;

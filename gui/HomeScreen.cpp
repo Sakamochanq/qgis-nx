@@ -174,7 +174,6 @@ void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
     this->active_xyz_name = layer.name;
     this->active_xyz_url = layer.url;
     this->requested_xyz_url.clear();
-    this->view_change_pending = false;
     if (name == "OpenStreetMap") this->map_canvas->SetAttribution("© OpenStreetMap contributors · openstreetmap.org/copyright");
     else if (name == "Google Map") this->map_canvas->SetAttribution("Google Maps");
     else if (name.find("地理院") != std::string::npos) this->map_canvas->SetAttribution("地理院タイル © 国土地理院");
@@ -198,30 +197,18 @@ void HomeScreen::UpdateTileLayer() {
         }
     }
 
-    const s32 center_x = this->map_canvas->GetCenterX();
-    const s32 center_y = this->map_canvas->GetCenterY();
-    const u32 zoom = this->map_canvas->GetZoomPercent();
-    if (center_x != this->observed_center_x || center_y != this->observed_center_y || zoom != this->observed_zoom) {
-        this->observed_center_x = center_x;
-        this->observed_center_y = center_y;
-        this->observed_zoom = zoom;
-        this->view_change_ticks = armGetSystemTick();
-        this->view_change_pending = true;
-    }
-    if (this->xyz_tile_service->IsBusy() ||
-        (this->requested_xyz_url == this->active_xyz_url && this->requested_center_x == center_x &&
-         this->requested_center_y == center_y && this->requested_zoom == zoom)) return;
+    if (this->xyz_tile_service->IsBusy() || this->map_canvas->HasTileCoverage(this->active_xyz_url)) return;
 
-    if (!this->requested_xyz_url.empty() && this->view_change_pending &&
-        armTicksToNs(armGetSystemTick() - this->view_change_ticks) < 500'000'000ULL) return;
+    const u64 now = armGetSystemTick();
+    const bool source_changed = this->requested_xyz_url != this->active_xyz_url;
+    if (!source_changed && this->last_tile_request_ticks != 0 &&
+        armTicksToNs(now - this->last_tile_request_ticks) < 250'000'000ULL) return;
 
-    if (this->xyz_tile_service->Request(this->active_xyz_url, center_x, center_y, zoom,
+    if (this->xyz_tile_service->Request(this->active_xyz_url, this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
+                                        this->map_canvas->GetZoomPercent(),
                                         this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
         this->requested_xyz_url = this->active_xyz_url;
-        this->requested_center_x = center_x;
-        this->requested_center_y = center_y;
-        this->requested_zoom = zoom;
-        this->view_change_pending = false;
+        this->last_tile_request_ticks = now;
         this->map_canvas->SetTileStatus("タイルを取得中...");
     }
 }

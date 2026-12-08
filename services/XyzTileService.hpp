@@ -7,6 +7,8 @@
 #include <thread>
 #include <vector>
 
+constexpr s32 MapTileBaseZoom = 8;
+
 struct DownloadedTile {
     s32 x;
     s32 y;
@@ -20,6 +22,7 @@ struct DownloadedTileBatch {
     double left;
     double top;
     double tile_size;
+    std::string source_key;
     std::vector<DownloadedTile> tiles;
 };
 
@@ -30,7 +33,7 @@ public:
     XyzTileService(const XyzTileService &) = delete;
     XyzTileService &operator=(const XyzTileService &) = delete;
 
-    bool Request(const std::string &url_template, const s32 center_x, const s32 center_y,
+    bool Request(const std::string &url_template, const double center_x, const double center_y,
                  const u32 zoom_percent, const s32 width, const s32 height);
     bool Poll(DownloadedTileBatch &batch, std::string &error);
     bool IsBusy() const;
