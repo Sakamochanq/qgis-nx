@@ -170,7 +170,7 @@ all: $(BUILD)
 
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
-	@mkdir -p $(SDCARD_DIR)/cache $(SDCARD_DIR)/import $(SDCARD_DIR)/export
+	@mkdir -p $(SDCARD_DIR)/cache $(SDCARD_DIR)/import $(SDCARD_DIR)/extract
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 	@cp $(OUTPUT).nro $(SDCARD_DIR)/$(TARGET).nro
 

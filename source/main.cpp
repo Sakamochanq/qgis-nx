@@ -5,10 +5,11 @@
 
 int main(int argc, char* argv[]) {
     const bool mounted_sdmc = R_SUCCEEDED(fsdevMountSdmc());
-    mkdir("sdmc:/qgis-nx", 0777);
-    mkdir("sdmc:/qgis-nx/cache", 0777);
-    mkdir("sdmc:/qgis-nx/import", 0777);
-    mkdir("sdmc:/qgis-nx/export", 0777);
+    mkdir("sdmc:/switch", 0777);
+    mkdir("sdmc:/switch/qgis-nx", 0777);
+    mkdir("sdmc:/switch/qgis-nx/cache", 0777);
+    mkdir("sdmc:/switch/qgis-nx/import", 0777);
+    mkdir("sdmc:/switch/qgis-nx/extract", 0777);
 
     auto renderer_opts = pu::ui::render::RendererInitOptions(
         SDL_INIT_EVERYTHING,

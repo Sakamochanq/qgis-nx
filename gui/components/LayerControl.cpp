@@ -46,9 +46,9 @@ void LayerControl::SetFocused(const bool focused) {
     this->UpdateRows();
 }
 
-void LayerControl::AddLayer(const std::string &name, const std::string &url) {
+void LayerControl::AddLayer(const std::string &name, const std::string &url, const bool visible) {
     // New layers go to the top of the stack and therefore have highest priority.
-    this->layers.insert(this->layers.begin(), { name, url, true });
+    this->layers.insert(this->layers.begin(), { name, url, visible });
     this->selected_index = 0;
     this->first_visible_index = 0;
     this->empty_state->SetVisible(false);
@@ -72,6 +72,14 @@ void LayerControl::AddLayer(const std::string &name, const std::string &url) {
         }
         this->rows.push_back(row);
     }
+    this->UpdateRows();
+    this->NotifyChanged();
+}
+
+void LayerControl::ClearLayers() {
+    this->layers.clear();
+    this->selected_index = 0;
+    this->first_visible_index = 0;
     this->UpdateRows();
     this->NotifyChanged();
 }

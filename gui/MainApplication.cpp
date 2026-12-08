@@ -1,4 +1,5 @@
 #include "MainApplication.hpp"
+#include <cstdio>
 
 namespace {
     constexpr u64 SplashDurationMs = 5000;
@@ -17,6 +18,11 @@ void MainApplication::OnLoad() {
     ) {
         return this->CreateShowDialog(title, content, options, use_last_as_cancel);
     });
+    ProjectState project;
+    std::string project_error;
+    if (ProjectFileService::Load("sdmc:/switch/qgis-nx/qgis-nx.qgz", project, project_error)) {
+        this->home_screen->LoadProject(project);
+    }
     this->splash_started_at = armGetSystemTick();
     this->LoadLayout(this->splash_screen);
 
@@ -44,5 +50,11 @@ void MainApplication::Update() {
 }
 
 void MainApplication::Shutdown() {
+    if (this->home_screen) {
+        std::string error;
+        if (!ProjectFileService::Save("sdmc:/switch/qgis-nx/qgis-nx.qgz", this->home_screen->CreateProjectState(), error)) {
+            std::fprintf(stderr, "QGIS Nx project save failed: %s\n", error.c_str());
+        }
+    }
     this->joycon_led.Stop();
 }

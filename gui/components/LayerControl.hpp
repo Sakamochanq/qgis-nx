@@ -19,7 +19,8 @@ public:
     LayerControl(pu::ui::Layout &layout, const s32 x, const s32 y, const s32 width, const s32 height);
     void SetVisible(const bool visible);
     void SetFocused(const bool focused);
-    void AddLayer(const std::string &name, const std::string &url);
+    void AddLayer(const std::string &name, const std::string &url, const bool visible = true);
+    void ClearLayers();
     void HandleInput(const u64 buttons_down, const pu::ui::TouchPoint touch, DialogCallback dialog);
     void SetChangedCallback(std::function<void()> callback);
     const std::vector<LayerInfo> &GetLayers() const;

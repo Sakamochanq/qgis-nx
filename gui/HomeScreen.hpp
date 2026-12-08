@@ -8,6 +8,7 @@
 #include "components/MapCanvas.hpp"
 #include "tabs/XyzTileTab.hpp"
 #include "../services/XyzTileService.hpp"
+#include "../services/ProjectFileService.hpp"
 
 class HomeScreen : public pu::ui::Layout {
 public:
@@ -16,6 +17,8 @@ public:
 
     void SetExitCallback(std::function<void()> callback);
     void SetDialogCallback(XyzTileTab::DialogCallback callback);
+    void LoadProject(const ProjectState &state);
+    ProjectState CreateProjectState() const;
 
 private:
     void MoveFocus(const s32 offset);
