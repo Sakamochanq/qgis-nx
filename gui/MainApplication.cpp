@@ -9,6 +9,14 @@ void MainApplication::OnLoad() {
     this->splash_screen = SplashScreen::New();
     this->home_screen = HomeScreen::New();
     this->home_screen->SetExitCallback([this]() { this->Close(); });
+    this->home_screen->SetDialogCallback([this](
+        const std::string &title,
+        const std::string &content,
+        const std::vector<std::string> &options,
+        const bool use_last_as_cancel
+    ) {
+        return this->CreateShowDialog(title, content, options, use_last_as_cancel);
+    });
     this->splash_started_at = armGetSystemTick();
     this->LoadLayout(this->splash_screen);
 
