@@ -22,13 +22,13 @@ private:
     void ActivateTab(const u32 index);
     void UpdateTabVisuals();
     void AddXyzLayer(const std::string &name, const std::string &url);
+    void RefreshLayerStack();
     void UpdateTileLayer();
 
     u32 focused_tab = 0;
     u32 active_tab = 0;
     bool content_focused = false;
-    std::string active_xyz_name;
-    std::string active_xyz_url;
+    bool layer_control_focused = false;
     std::string requested_xyz_url;
     u64 last_tile_request_ticks = 0;
     std::unique_ptr<XyzTileService> xyz_tile_service;

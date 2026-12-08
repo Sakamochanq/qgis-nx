@@ -61,46 +61,53 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
 }
 
 MapCanvas::~MapCanvas() {
-    for (auto &tile : this->cached_tiles) SDL_FreeSurface(tile.surface);
+    for (auto &source : this->cached_sources) {
+        for (auto &tile : source.tiles) SDL_FreeSurface(tile.surface);
+    }
 }
 
 void MapCanvas::SetTileBatch(const DownloadedTileBatch &batch) {
     if (batch.width != this->width || batch.height != this->height) return;
-    if (this->rendered_source != batch.source_key || this->rendered_zoom != batch.zoom) {
-        for (auto &tile : this->cached_tiles) SDL_FreeSurface(tile.surface);
-        this->cached_tiles.clear();
-        this->rendered_source = batch.source_key;
-        this->rendered_zoom = batch.zoom;
+    auto found_source = std::find_if(this->cached_sources.begin(), this->cached_sources.end(),
+        [&batch](const CachedSource &source) { return source.source == batch.source_key; });
+    if (found_source == this->cached_sources.end()) {
+        this->cached_sources.push_back({ batch.source_key, batch.zoom, {} });
+        found_source = this->cached_sources.end() - 1;
+    } else if (found_source->zoom != batch.zoom) {
+        for (auto &tile : found_source->tiles) SDL_FreeSurface(tile.surface);
+        found_source->tiles.clear();
+        found_source->zoom = batch.zoom;
     }
-
-    if (this->rendered_zoom < 0) return;
-    const s32 tile_count = 1 << this->rendered_zoom;
+    if (found_source->zoom < 0) return;
+    const s32 tile_count = 1 << found_source->zoom;
     for (const auto &tile : batch.tiles) {
         const s32 canonical_x = ((tile.x % tile_count) + tile_count) % tile_count;
-        const auto found = std::find_if(this->cached_tiles.begin(), this->cached_tiles.end(),
+        const auto found = std::find_if(found_source->tiles.begin(), found_source->tiles.end(),
             [canonical_x, &tile](const CachedTile &cached) { return cached.x == canonical_x && cached.y == tile.y; });
-        if (found != this->cached_tiles.end()) continue;
+        if (found != found_source->tiles.end()) continue;
         SDL_RWops *rw = SDL_RWFromConstMem(tile.bytes.data(), static_cast<int>(tile.bytes.size()));
         if (!rw) continue;
         SDL_Surface *source = IMG_Load_RW(rw, 1);
         if (!source) continue;
-        this->cached_tiles.push_back({ canonical_x, tile.y, source });
+        found_source->tiles.push_back({ canonical_x, tile.y, source });
     }
-    if (this->cached_tiles.size() > 128) {
-        const size_t remove_count = this->cached_tiles.size() - 128;
-        for (size_t i = 0; i < remove_count; i++) SDL_FreeSurface(this->cached_tiles[i].surface);
-        this->cached_tiles.erase(this->cached_tiles.begin(), this->cached_tiles.begin() + remove_count);
+    if (found_source->tiles.size() > 128) {
+        const size_t remove_count = found_source->tiles.size() - 128;
+        for (size_t i = 0; i < remove_count; i++) SDL_FreeSurface(found_source->tiles[i].surface);
+        found_source->tiles.erase(found_source->tiles.begin(), found_source->tiles.begin() + remove_count);
     }
     this->RenderCachedTiles(true);
 }
 
 void MapCanvas::RenderCachedTiles(const bool force) {
-    if (this->cached_tiles.empty() || this->rendered_zoom < 0) return;
     const u64 now = armGetSystemTick();
     if (!force && this->last_preview_ticks != 0 && armTicksToNs(now - this->last_preview_ticks) < 50'000'000ULL) return;
 
     const double continuous_zoom = MapTileBaseZoom + std::log2(this->zoom_percent / 100.0);
-    const double tile_size = 256.0 * std::pow(2.0, continuous_zoom - this->rendered_zoom);
+    if (this->layer_stack.empty()) {
+        if (this->tile_image) this->tile_image->SetVisible(false);
+        return;
+    }
     const double world_size = 256.0 * std::pow(2.0, continuous_zoom);
     const double pan_scale = this->zoom_percent / 100.0;
     const double left = world_size / 2.0 + this->center_x * pan_scale - this->width / 2.0;
@@ -108,18 +115,25 @@ void MapCanvas::RenderCachedTiles(const bool force) {
     SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, this->width, this->height, 32, SDL_PIXELFORMAT_RGBA32);
     if (!surface) return;
     SDL_FillRect(surface, nullptr, SDL_MapRGBA(surface->format, 211, 218, 216, 255));
-    const s32 tile_count = 1 << this->rendered_zoom;
-    const double center_tile = (left + this->width / 2.0) / tile_size;
-    for (const auto &tile : this->cached_tiles) {
-        const s32 wrapped_copy = static_cast<s32>(std::lround((center_tile - tile.x) / tile_count));
-        const s32 display_x = tile.x + wrapped_copy * tile_count;
-        SDL_Rect destination = {
-            static_cast<int>(std::lround(display_x * tile_size - left)),
-            static_cast<int>(std::lround(tile.y * tile_size - top)),
-            static_cast<int>(std::lround(tile_size)),
-            static_cast<int>(std::lround(tile_size))
-        };
-        SDL_BlitScaled(tile.surface, nullptr, surface, &destination);
+    for (auto layer = this->layer_stack.rbegin(); layer != this->layer_stack.rend(); ++layer) {
+        if (!layer->second) continue;
+        const auto source = std::find_if(this->cached_sources.begin(), this->cached_sources.end(),
+            [&layer](const CachedSource &cached) { return cached.source == layer->first; });
+        if (source == this->cached_sources.end() || source->tiles.empty() || source->zoom < 0) continue;
+        const double tile_size = 256.0 * std::pow(2.0, continuous_zoom - source->zoom);
+        const s32 tile_count = 1 << source->zoom;
+        const double center_tile = (left + this->width / 2.0) / tile_size;
+        for (const auto &tile : source->tiles) {
+            const s32 wrapped_copy = static_cast<s32>(std::lround((center_tile - tile.x) / tile_count));
+            const s32 display_x = tile.x + wrapped_copy * tile_count;
+            SDL_Rect destination = {
+                static_cast<int>(std::lround(display_x * tile_size - left)),
+                static_cast<int>(std::lround(tile.y * tile_size - top)),
+                static_cast<int>(std::lround(tile_size)),
+                static_cast<int>(std::lround(tile_size))
+            };
+            SDL_BlitScaled(tile.surface, nullptr, surface, &destination);
+        }
     }
     const auto texture = pu::ui::render::ConvertToTexture(surface);
     if (!texture) return;
@@ -143,17 +157,19 @@ void MapCanvas::RenderCachedTiles(const bool force) {
 }
 
 bool MapCanvas::HasTileCoverage(const std::string &source_key) const {
-    if (source_key != this->rendered_source || this->cached_tiles.empty() || this->rendered_zoom < 0) return false;
+    const auto source = std::find_if(this->cached_sources.begin(), this->cached_sources.end(),
+        [&source_key](const CachedSource &cached) { return cached.source == source_key; });
+    if (source == this->cached_sources.end() || source->tiles.empty() || source->zoom < 0) return false;
     const double continuous_zoom = MapTileBaseZoom + std::log2(this->zoom_percent / 100.0);
     const s32 wanted_zoom = static_cast<s32>(std::lround(continuous_zoom));
-    if (wanted_zoom != this->rendered_zoom) return false;
+    if (wanted_zoom != source->zoom) return false;
 
-    const s32 tile_count = 1 << this->rendered_zoom;
+    const s32 tile_count = 1 << source->zoom;
     const double native_world = 256.0 * tile_count;
-    const double pan_scale = std::pow(2.0, this->rendered_zoom - MapTileBaseZoom);
+    const double pan_scale = std::pow(2.0, source->zoom - MapTileBaseZoom);
     const double center_x = native_world / 2.0 + this->center_x * pan_scale;
     const double center_y = native_world / 2.0 + this->center_y * pan_scale;
-    const double tile_pixel_scale = std::pow(2.0, continuous_zoom - this->rendered_zoom);
+    const double tile_pixel_scale = std::pow(2.0, continuous_zoom - source->zoom);
     const double half_width = this->width / (2.0 * tile_pixel_scale);
     const double half_height = this->height / (2.0 * tile_pixel_scale);
     const s32 first_x = static_cast<s32>(std::floor((center_x - half_width) / 256.0));
@@ -164,7 +180,7 @@ bool MapCanvas::HasTileCoverage(const std::string &source_key) const {
         if (y < 0 || y >= tile_count) continue;
         for (s32 x = first_x; x <= last_x; x++) {
             const s32 canonical_x = ((x % tile_count) + tile_count) % tile_count;
-            const bool found = std::any_of(this->cached_tiles.begin(), this->cached_tiles.end(),
+            const bool found = std::any_of(source->tiles.begin(), source->tiles.end(),
                 [canonical_x, y](const CachedTile &tile) { return tile.x == canonical_x && tile.y == y; });
             if (!found) return false;
         }
@@ -172,7 +188,16 @@ bool MapCanvas::HasTileCoverage(const std::string &source_key) const {
     return true;
 }
 
+void MapCanvas::SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers) {
+    this->layer_stack = layers;
+    this->RenderCachedTiles(true);
+}
+
 void MapCanvas::SetAttribution(const std::string &text) {
+    if (text.empty()) {
+        this->attribution->SetText("");
+        return;
+    }
     const std::time_t now = std::time(nullptr);
     std::tm local_time = {};
     localtime_r(&now, &local_time);

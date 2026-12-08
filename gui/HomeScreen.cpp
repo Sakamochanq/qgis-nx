@@ -1,4 +1,5 @@
 #include "HomeScreen.hpp"
+#include <algorithm>
 
 #ifndef QGIS_NX_VERSION
 #define QGIS_NX_VERSION "unknown"
@@ -51,6 +52,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
     this->map_canvas = std::make_unique<MapCanvas>(*this, 515, 170, 930, 760);
     this->layer_control = std::make_unique<LayerControl>(*this, 1470, 170, 390, 760);
+    this->layer_control->SetChangedCallback([this]() { this->RefreshLayerStack(); });
     this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
     this->xyz_tile_tab->SetVisible(false);
     this->xyz_tile_tab->SetLayerCallback([this](const std::string &name, const std::string &url) {
@@ -102,12 +104,28 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
         if (this->active_tab == 0) {
             if (this->active_tab == this->focused_tab && this->content_focused) {
-                if (down & HidNpadButton_Left) {
+                if (this->layer_control_focused && (down & HidNpadButton_Left)) {
+                    this->layer_control_focused = false;
+                    this->layer_control->SetFocused(false);
+                } else if (!this->layer_control_focused && (down & HidNpadButton_Right)) {
+                    this->layer_control_focused = true;
+                    this->layer_control->SetFocused(true);
+                } else if (this->layer_control_focused) {
+                    this->layer_control->HandleInput(down, touch, [this](const std::string &title, const std::string &content,
+                            const std::vector<std::string> &options, const bool cancel) {
+                        return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
+                    });
+                } else if (down & HidNpadButton_Left) {
                     this->content_focused = false;
                     this->UpdateTabVisuals();
                 } else {
                     this->map_canvas->HandleControllerInput(down, held);
                 }
+            } else if (this->active_tab == this->focused_tab && !touch.IsEmpty()) {
+                this->layer_control->HandleInput(0, touch, [this](const std::string &title, const std::string &content,
+                        const std::vector<std::string> &options, const bool cancel) {
+                    return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
+                });
             }
         } else if (this->active_tab == 2) {
             if (this->active_tab == this->focused_tab && ((was_content_focused && this->content_focused) || !touch.IsEmpty())) {
@@ -138,6 +156,8 @@ void HomeScreen::ActivateTab(const u32 index) {
     if (index >= TabNames.size()) return;
     this->focused_tab = index;
     this->content_focused = false;
+    this->layer_control_focused = false;
+    this->layer_control->SetFocused(false);
     if (index == TabNames.size() - 1) {
         if (this->exit_callback) this->exit_callback();
         return;
@@ -170,16 +190,23 @@ void HomeScreen::SetDialogCallback(XyzTileTab::DialogCallback callback) {
 
 void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
     this->layer_control->AddLayer(name, url);
-    const auto &layer = this->layer_control->GetLayers().back();
-    this->active_xyz_name = layer.name;
-    this->active_xyz_url = layer.url;
     this->requested_xyz_url.clear();
-    this->map_canvas->SetAttribution(name);
     this->map_canvas->SetTileStatus("タイルを取得中...");
 }
 
+void HomeScreen::RefreshLayerStack() {
+    std::vector<std::pair<std::string, bool>> stack;
+    std::string attribution;
+    for (const auto &layer : this->layer_control->GetLayers()) {
+        stack.push_back({ layer.url, layer.visible });
+        if (attribution.empty() && layer.visible) attribution = layer.name;
+    }
+    this->map_canvas->SetLayerStack(stack);
+    this->map_canvas->SetAttribution(attribution);
+    this->requested_xyz_url.clear();
+}
+
 void HomeScreen::UpdateTileLayer() {
-    if (this->active_xyz_url.empty()) return;
     DownloadedTileBatch batch{};
     std::string error;
     if (this->xyz_tile_service->Poll(batch, error)) {
@@ -189,22 +216,39 @@ void HomeScreen::UpdateTileLayer() {
         } else if (!error.empty()) {
             this->map_canvas->SetTileStatus("タイルを取得できませんでした");
             if (this->dialog_callback) {
-                this->dialog_callback(this->active_xyz_name, error, { "OK" }, false);
+                const auto &layers = this->layer_control->GetLayers();
+                const auto layer = std::find_if(layers.begin(), layers.end(), [&batch](const LayerControl::LayerInfo &item) {
+                    return item.url == batch.source_key;
+                });
+                this->dialog_callback(layer == layers.end() ? "XYZタイル" : layer->name, error, { "OK" }, false);
             }
         }
     }
 
-    if (this->xyz_tile_service->IsBusy() || this->map_canvas->HasTileCoverage(this->active_xyz_url)) return;
+    if (this->xyz_tile_service->IsBusy()) return;
+
+    const auto &layers = this->layer_control->GetLayers();
+    const LayerControl::LayerInfo *next_layer = nullptr;
+    for (auto layer = layers.rbegin(); layer != layers.rend(); ++layer) {
+        if (layer->visible && !this->map_canvas->HasTileCoverage(layer->url)) {
+            next_layer = &*layer;
+            break;
+        }
+    }
+    if (!next_layer) {
+        this->map_canvas->SetTileStatus("");
+        return;
+    }
 
     const u64 now = armGetSystemTick();
-    const bool source_changed = this->requested_xyz_url != this->active_xyz_url;
+    const bool source_changed = this->requested_xyz_url != next_layer->url;
     if (!source_changed && this->last_tile_request_ticks != 0 &&
         armTicksToNs(now - this->last_tile_request_ticks) < 250'000'000ULL) return;
 
-    if (this->xyz_tile_service->Request(this->active_xyz_url, this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
+    if (this->xyz_tile_service->Request(next_layer->url, this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
                                         this->map_canvas->GetZoomPercent(),
                                         this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
-        this->requested_xyz_url = this->active_xyz_url;
+        this->requested_xyz_url = next_layer->url;
         this->last_tile_request_ticks = now;
         this->map_canvas->SetTileStatus("タイルを取得中...");
     }
