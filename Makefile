@@ -40,6 +40,8 @@ include $(DEVKITPRO)/libnx/switch_rules
 # TARGET		:=	$(notdir $(CURDIR))
 TARGET		:=	qgis-nx
 BUILD		:=	build
+SDCARD_DIR	:=	$(TOPDIR)/qgis-nx
+OUTPUT		:=	$(TOPDIR)/$(TARGET)
 SOURCES		:=	source gui gui/components gui/tabs services
 DATA		:=	data
 INCLUDES	:=	include
@@ -82,7 +84,6 @@ LIBDIRS	:= $(PORTLIBS) $(LIBNX) $(CURDIR)/lib/Plutonium
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
 
-export OUTPUT	:=	$(CURDIR)/$(TARGET)
 export TOPDIR	:=	$(CURDIR)
 
 export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
@@ -169,15 +170,17 @@ all: $(BUILD)
 
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
+	@mkdir -p $(SDCARD_DIR)/cache $(SDCARD_DIR)/import $(SDCARD_DIR)/export
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@cp $(OUTPUT).nro $(SDCARD_DIR)/$(TARGET).nro
 
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
 ifeq ($(strip $(APP_JSON)),)
-	@rm -fr $(BUILD) $(TARGET).nro $(TARGET).nacp $(TARGET).elf
+	@rm -fr $(BUILD) $(OUTPUT).nro $(OUTPUT).nacp $(OUTPUT).elf $(SDCARD_DIR)/$(TARGET).nro
 else
-	@rm -fr $(BUILD) $(TARGET).nsp $(TARGET).nso $(TARGET).npdm $(TARGET).elf
+	@rm -fr $(BUILD) $(OUTPUT).nsp $(OUTPUT).nso $(OUTPUT).npdm $(OUTPUT).elf
 endif
 
 
