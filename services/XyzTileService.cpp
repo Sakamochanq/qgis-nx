@@ -47,7 +47,7 @@ namespace {
             hash *= 1099511628211ULL;
         }
         char path[96];
-        std::snprintf(path, sizeof(path), "sdmc:/qgis-nx/cache/%016llx.png",
+        std::snprintf(path, sizeof(path), "sdmc:/switch/qgis-nx/cache/%016llx.png",
                       static_cast<unsigned long long>(hash));
         return path;
     }
@@ -68,8 +68,9 @@ namespace {
     }
 
     void WriteCache(const std::string &path, const std::vector<unsigned char> &bytes) {
-        mkdir("sdmc:/qgis-nx", 0777);
-        mkdir("sdmc:/qgis-nx/cache", 0777);
+        mkdir("sdmc:/switch", 0777);
+        mkdir("sdmc:/switch/qgis-nx", 0777);
+        mkdir("sdmc:/switch/qgis-nx/cache", 0777);
         FILE *file = std::fopen(path.c_str(), "wb");
         if (!file) return;
         std::fwrite(bytes.data(), 1, bytes.size(), file);

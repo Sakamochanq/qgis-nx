@@ -269,6 +269,19 @@ u32 MapCanvas::GetZoomPercent() const {
     return this->zoom_percent;
 }
 
+void MapCanvas::SetViewState(const double center_x, const double center_y, const u32 zoom_percent) {
+    constexpr double WorldPixels = 256.0 * (1 << MapTileBaseZoom);
+    this->center_x = std::fmod(center_x + WorldPixels / 2.0, WorldPixels);
+    if (this->center_x < 0.0) this->center_x += WorldPixels;
+    this->center_x -= WorldPixels / 2.0;
+    this->center_y = std::clamp(center_y, -WorldPixels / 2.0, WorldPixels / 2.0);
+    const auto nearest_zoom = std::min_element(ZoomLevels.begin(), ZoomLevels.end(), [zoom_percent](const u32 a, const u32 b) {
+        return std::abs(static_cast<s64>(a) - zoom_percent) < std::abs(static_cast<s64>(b) - zoom_percent);
+    });
+    this->zoom_percent = *nearest_zoom;
+    this->UpdateViewStatus();
+}
+
 void MapCanvas::SetVisible(const bool visible) {
     for (const auto &element : this->elements) {
         element->SetVisible(visible);

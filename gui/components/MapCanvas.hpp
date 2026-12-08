@@ -21,6 +21,7 @@ public:
     double GetCenterX() const;
     double GetCenterY() const;
     u32 GetZoomPercent() const;
+    void SetViewState(const double center_x, const double center_y, const u32 zoom_percent);
     bool HasTileCoverage(const std::string &source_key) const;
 
 private:

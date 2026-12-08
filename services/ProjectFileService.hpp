@@ -1,0 +1,23 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+struct ProjectLayer {
+    std::string name;
+    std::string url;
+    bool visible;
+};
+
+struct ProjectState {
+    std::vector<ProjectLayer> layers;
+    double center_x = 0.0;
+    double center_y = 0.0;
+    unsigned int zoom_percent = 100;
+};
+
+class ProjectFileService {
+public:
+    static bool Load(const std::string &path, ProjectState &state, std::string &error);
+    static bool Save(const std::string &path, const ProjectState &state, std::string &error);
+};

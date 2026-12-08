@@ -188,6 +188,27 @@ void HomeScreen::SetDialogCallback(XyzTileTab::DialogCallback callback) {
     this->xyz_tile_tab->SetDialogCallback(callback);
 }
 
+void HomeScreen::LoadProject(const ProjectState &state) {
+    this->layer_control->ClearLayers();
+    for (auto layer = state.layers.rbegin(); layer != state.layers.rend(); ++layer) {
+        this->layer_control->AddLayer(layer->name, layer->url, layer->visible);
+    }
+    this->RefreshLayerStack();
+    this->map_canvas->SetViewState(state.center_x, state.center_y, state.zoom_percent);
+    this->map_canvas->SetTileStatus(state.layers.empty() ? "" : "タイルを取得中...");
+}
+
+ProjectState HomeScreen::CreateProjectState() const {
+    ProjectState state;
+    for (const auto &layer : this->layer_control->GetLayers()) {
+        state.layers.push_back({ layer.name, layer.url, layer.visible });
+    }
+    state.center_x = this->map_canvas->GetCenterX();
+    state.center_y = this->map_canvas->GetCenterY();
+    state.zoom_percent = this->map_canvas->GetZoomPercent();
+    return state;
+}
+
 void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
     this->layer_control->AddLayer(name, url);
     this->requested_xyz_url.clear();

@@ -23,17 +23,17 @@
 
 ### SD Card Layout
 
-`make` builds a copy-ready folder at `sdmc/qgis-nx/`:
+`make` builds a copy-ready folder at `qgis-nx/`:
 
 ```text
 qgis-nx/
 ├── qgis-nx.nro
 ├── cache/   # downloaded map tiles
 ├── import/  # input datasets such as Shapefiles
-└── export/  # exported data
+└── extract/ # extracted input data
 ```
 
-Copy this folder to the SD card root. The application also creates these directories at startup when missing.
+Copy this folder to `sdmc:/switch/qgis-nx/`. The application stores its project, tile cache, imports, and extracted data there, and creates the directories at startup when missing.
 
 <br>
 
