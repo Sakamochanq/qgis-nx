@@ -1,8 +1,15 @@
 #include <switch.h>
 #include <pu/Plutonium>
+#include <sys/stat.h>
 #include "../gui/MainApplication.hpp"
 
 int main(int argc, char* argv[]) {
+    const bool mounted_sdmc = R_SUCCEEDED(fsdevMountSdmc());
+    mkdir("sdmc:/qgis-nx", 0777);
+    mkdir("sdmc:/qgis-nx/cache", 0777);
+    mkdir("sdmc:/qgis-nx/import", 0777);
+    mkdir("sdmc:/qgis-nx/export", 0777);
+
     auto renderer_opts = pu::ui::render::RendererInitOptions(
         SDL_INIT_EVERYTHING,
         pu::ui::render::RendererHardwareFlags
@@ -22,5 +29,6 @@ int main(int argc, char* argv[]) {
     app->Load();
     app->Show();
     app->Shutdown();
+    if (mounted_sdmc) fsdevUnmountDevice("sdmc");
     return 0;
 }
