@@ -51,6 +51,12 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
     this->map_canvas = std::make_unique<MapCanvas>(*this, 515, 170, 930, 760);
     this->layer_control = std::make_unique<LayerControl>(*this, 1470, 170, 390, 760);
+    this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
+    this->xyz_tile_tab->SetVisible(false);
+    this->xyz_tile_tab->SetLayerCallback([this](const std::string &name, const std::string &url) {
+        this->AddXyzLayer(name, url);
+    });
+    this->xyz_tile_service = std::make_unique<XyzTileService>();
 
     const std::array<std::string, 9> help_lines = {
         std::string("QGIS Nx by Sakamochanq - Ver. ") + QGIS_NX_VERSION,
@@ -75,20 +81,48 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(Rectangle::New(30, 1000, 1860, 2, White));
 
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
-        if (down & HidNpadButton_Up) this->MoveFocus(-1);
-        if (down & HidNpadButton_Down) this->MoveFocus(1);
-        if (down & HidNpadButton_A) this->ActivateTab(this->focused_tab);
-        if (this->active_tab == 0) {
-            this->map_canvas->HandleControllerInput(down, held);
+        const bool was_content_focused = this->content_focused;
+        if (!was_content_focused) {
+            if (down & HidNpadButton_Right) {
+                this->content_focused = this->focused_tab == this->active_tab;
+                this->UpdateTabVisuals();
+            }
+            if (down & HidNpadButton_Up) this->MoveFocus(-1);
+            if (down & HidNpadButton_Down) this->MoveFocus(1);
+            if (down & HidNpadButton_A) this->ActivateTab(this->focused_tab);
         }
-
         for (u32 i = 0; i < TabY.size(); i++) {
             if (touch.HitsRegion(64, TabY[i] - 20, 302, 72)) {
                 this->focused_tab = i;
+                this->content_focused = false;
                 this->ActivateTab(i);
                 break;
             }
         }
+
+        if (this->active_tab == 0) {
+            if (this->active_tab == this->focused_tab && this->content_focused) {
+                if (down & HidNpadButton_Left) {
+                    this->content_focused = false;
+                    this->UpdateTabVisuals();
+                } else {
+                    this->map_canvas->HandleControllerInput(down, held);
+                }
+            }
+        } else if (this->active_tab == 2) {
+            if (this->active_tab == this->focused_tab && ((was_content_focused && this->content_focused) || !touch.IsEmpty())) {
+                if (this->content_focused) {
+                    const bool exit_content = this->xyz_tile_tab->HandleInput(down, held, touch);
+                    if (exit_content) {
+                        this->content_focused = false;
+                        this->UpdateTabVisuals();
+                    }
+                } else {
+                    this->xyz_tile_tab->HandleInput(0, held, touch);
+                }
+            }
+        }
+        this->UpdateTileLayer();
     });
 }
 
@@ -96,27 +130,30 @@ void HomeScreen::MoveFocus(const s32 offset) {
     const s32 next = static_cast<s32>(this->focused_tab) + offset;
     if (next < 0 || next >= static_cast<s32>(TabNames.size())) return;
     this->focused_tab = static_cast<u32>(next);
+    this->content_focused = false;
     this->UpdateTabVisuals();
 }
 
 void HomeScreen::ActivateTab(const u32 index) {
     if (index >= TabNames.size()) return;
     this->focused_tab = index;
+    this->content_focused = false;
     if (index == TabNames.size() - 1) {
         if (this->exit_callback) this->exit_callback();
         return;
     }
     this->active_tab = index;
     const bool is_help_tab = index == TabNames.size() - 2;
-    this->active_number->SetVisible(!is_help_tab);
+    const bool is_map_tab = index == 0;
+    const bool is_xyz_tab = index == 2;
     for (u32 i = 0; i < this->help_text.size(); i++) {
         this->help_text[i]->SetVisible(is_help_tab);
     }
-    const bool is_map_tab = index == 0;
     this->map_canvas->SetVisible(is_map_tab);
     this->layer_control->SetVisible(is_map_tab);
-    this->active_number->SetVisible(!is_map_tab && !is_help_tab);
-    if (!is_map_tab && !is_help_tab) {
+    this->xyz_tile_tab->SetVisible(is_xyz_tab);
+    this->active_number->SetVisible(!is_map_tab && !is_help_tab && !is_xyz_tab);
+    if (!is_map_tab && !is_help_tab && !is_xyz_tab) {
         this->active_number->SetText(std::to_string(index + 1));
     }
     this->UpdateTabVisuals();
@@ -126,9 +163,57 @@ void HomeScreen::SetExitCallback(std::function<void()> callback) {
     this->exit_callback = callback;
 }
 
+void HomeScreen::SetDialogCallback(XyzTileTab::DialogCallback callback) {
+    this->dialog_callback = callback;
+    this->xyz_tile_tab->SetDialogCallback(callback);
+}
+
+void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
+    this->layer_control->AddLayer(name, url);
+    const auto &layer = this->layer_control->GetLayers().back();
+    this->active_xyz_name = layer.name;
+    this->active_xyz_url = layer.url;
+    this->requested_xyz_url.clear();
+    this->map_canvas->SetAttribution(name);
+    this->map_canvas->SetTileStatus("タイルを取得中...");
+}
+
+void HomeScreen::UpdateTileLayer() {
+    if (this->active_xyz_url.empty()) return;
+    DownloadedTileBatch batch{};
+    std::string error;
+    if (this->xyz_tile_service->Poll(batch, error)) {
+        if (!batch.tiles.empty()) {
+            this->map_canvas->SetTileBatch(batch);
+            if (!error.empty()) this->map_canvas->SetTileStatus("一部のタイルを取得できませんでした");
+        } else if (!error.empty()) {
+            this->map_canvas->SetTileStatus("タイルを取得できませんでした");
+            if (this->dialog_callback) {
+                this->dialog_callback(this->active_xyz_name, error, { "OK" }, false);
+            }
+        }
+    }
+
+    if (this->xyz_tile_service->IsBusy() || this->map_canvas->HasTileCoverage(this->active_xyz_url)) return;
+
+    const u64 now = armGetSystemTick();
+    const bool source_changed = this->requested_xyz_url != this->active_xyz_url;
+    if (!source_changed && this->last_tile_request_ticks != 0 &&
+        armTicksToNs(now - this->last_tile_request_ticks) < 250'000'000ULL) return;
+
+    if (this->xyz_tile_service->Request(this->active_xyz_url, this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
+                                        this->map_canvas->GetZoomPercent(),
+                                        this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
+        this->requested_xyz_url = this->active_xyz_url;
+        this->last_tile_request_ticks = now;
+        this->map_canvas->SetTileStatus("タイルを取得中...");
+    }
+}
+
 void HomeScreen::UpdateTabVisuals() {
     for (u32 i = 0; i < this->tab_labels.size(); i++) {
-        this->tab_labels[i]->SetColor(i == this->focused_tab ? Highlight : White);
+        this->tab_labels[i]->SetColor(!this->content_focused && i == this->focused_tab ? Highlight : White);
     }
     this->focus_bar->SetY(TabY[this->focused_tab] - 12);
+    this->focus_bar->SetVisible(!this->content_focused);
 }
