@@ -1,4 +1,4 @@
-#include "HomeScreen.hpp"
+#include <HomeScreen.hpp>
 #include <algorithm>
 
 #ifndef QGIS_NX_VERSION

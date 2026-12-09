@@ -4,7 +4,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../../services/XyzTileService.hpp"
+#include <XyzTileService.hpp>
 
 class MapCanvas {
 public:

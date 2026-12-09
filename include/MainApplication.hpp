@@ -1,9 +1,9 @@
 #pragma once
 
 #include <pu/Plutonium>
-#include "HomeScreen.hpp"
-#include "SplashScreen.hpp"
-#include "../services/JoyConLedController.hpp"
+#include <HomeScreen.hpp>
+#include <SplashScreen.hpp>
+#include <JoyConLedController.hpp>
 
 class MainApplication : public pu::ui::Application {
 public:

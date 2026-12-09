@@ -1,7 +1,7 @@
 #include <switch.h>
 #include <pu/Plutonium>
 #include <sys/stat.h>
-#include "../gui/MainApplication.hpp"
+#include <MainApplication.hpp>
 
 int main(int argc, char* argv[]) {
     const bool mounted_sdmc = R_SUCCEEDED(fsdevMountSdmc());

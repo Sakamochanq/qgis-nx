@@ -1,5 +1,6 @@
-#include "MainApplication.hpp"
+#include <MainApplication.hpp>
 #include <cstdio>
+#include <string>
 
 namespace {
     constexpr u64 SplashDurationMs = 5000;
