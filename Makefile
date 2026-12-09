@@ -40,9 +40,9 @@ include $(DEVKITPRO)/libnx/switch_rules
 # TARGET		:=	$(notdir $(CURDIR))
 TARGET		:=	qgis-nx
 BUILD		:=	build
-SDCARD_DIR	:=	$(TOPDIR)/qgis-nx
+SDCARD_DIR	:=	$(TOPDIR)/$(TARGET)
 OUTPUT		:=	$(TOPDIR)/$(TARGET)
-SOURCES		:=	source gui gui/components gui/tabs services
+SOURCES		:=	source source/app source/services
 DATA		:=	data
 INCLUDES	:=	include
 ROMFS	:=	romfs
@@ -172,6 +172,7 @@ $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
 	@mkdir -p $(SDCARD_DIR)/cache $(SDCARD_DIR)/import $(SDCARD_DIR)/extract
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@mkdir -p $(SDCARD_DIR)
 	@cp $(OUTPUT).nro $(SDCARD_DIR)/$(TARGET).nro
 
 #---------------------------------------------------------------------------------

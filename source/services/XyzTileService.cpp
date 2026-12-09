@@ -1,4 +1,4 @@
-#include "XyzTileService.hpp"
+#include <XyzTileService.hpp>
 #include <curl/curl.h>
 #include <algorithm>
 #include <cmath>

@@ -1,4 +1,4 @@
-#include "JoyConLedController.hpp"
+#include <JoyConLedController.hpp>
 
 namespace {
     constexpr u64 LedTimeoutNs = 30'000'000'000ULL;

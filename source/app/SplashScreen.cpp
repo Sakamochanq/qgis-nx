@@ -1,4 +1,4 @@
-#include "SplashScreen.hpp"
+#include <SplashScreen.hpp>
 
 namespace {
     constexpr pu::ui::Color Background = { 37, 39, 42, 255 };

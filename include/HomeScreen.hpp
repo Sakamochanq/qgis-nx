@@ -4,11 +4,11 @@
 #include <array>
 #include <functional>
 #include <memory>
-#include "components/LayerControl.hpp"
-#include "components/MapCanvas.hpp"
-#include "tabs/XyzTileTab.hpp"
-#include "../services/XyzTileService.hpp"
-#include "../services/ProjectFileService.hpp"
+#include <LayerControl.hpp>
+#include <MapCanvas.hpp>
+#include <XyzTileTab.hpp>
+#include <XyzTileService.hpp>
+#include <ProjectFileService.hpp>
 
 class HomeScreen : public pu::ui::Layout {
 public:
