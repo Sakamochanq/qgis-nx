@@ -9,6 +9,8 @@ namespace {
     constexpr pu::ui::Color CanvasBackground = { 211, 218, 216, 255 };
     constexpr pu::ui::Color Reticle = { 12, 248, 200, 255 };
     constexpr pu::ui::Color StatusText = { 65, 72, 75, 255 };
+    constexpr pu::ui::Color LoadingTrack = { 165, 173, 170, 255 };
+    constexpr pu::ui::Color LoadingBar = { 12, 170, 140, 255 };
     constexpr std::array<u32, 11> ZoomLevels = { 25, 50, 100, 200, 800, 6400, 12800, 25600, 51200, 102400, 204800};
 
     size_t CurrentZoomIndex(const u32 zoom_percent) {
@@ -31,7 +33,7 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     const s32 center_y = y + (height / 2);
     auto reticle_horizontal = pu::ui::elm::Rectangle::New(center_x - 16, center_y - 1, 32, 2, Reticle);
     auto reticle_vertical = pu::ui::elm::Rectangle::New(center_x - 1, center_y - 16, 2, 32, Reticle);
-    this->view_status = pu::ui::elm::TextBlock::New(0, 0, "XY: 0, 0 ZM: 100%");
+    this->view_status = pu::ui::elm::TextBlock::New(0, 0, "X: 0.000, Y: 0.000, Zoom: 100%");
     this->view_status->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->view_status->SetColor(StatusText);
     this->view_status->SetX(x + 24);
@@ -43,8 +45,13 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->tile_status = pu::ui::elm::TextBlock::New(x + 24, y + 47, "");
     this->tile_status->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->tile_status->SetColor(StatusText);
+    this->loading_track = pu::ui::elm::Rectangle::New(x + 24, y + 62, 260, 10, LoadingTrack);
+    this->loading_bar = pu::ui::elm::Rectangle::New(x + 24, y + 62, 90, 10, LoadingBar);
+    this->loading_track->SetVisible(false);
+    this->loading_bar->SetVisible(false);
     this->elements = { border, canvas, reticle_horizontal, reticle_vertical,
-                       this->view_status, this->tile_status, this->attribution };
+                       this->view_status, this->tile_status, this->loading_track, this->loading_bar,
+                       this->attribution };
     for (const auto &element : this->elements) {
         layout.Add(element);
     }
@@ -151,7 +158,7 @@ void MapCanvas::RenderCachedTiles(const bool force) {
     } else {
         this->tile_image->SetImage(pu::sdl2::TextureHandle::New(texture));
     }
-    this->tile_image->SetVisible(true);
+    this->tile_image->SetVisible(this->visible);
     this->last_preview_ticks = now;
     this->tile_status->SetText("");
 }
@@ -210,6 +217,25 @@ void MapCanvas::SetTileStatus(const std::string &text) {
     this->tile_status->SetText(text);
 }
 
+void MapCanvas::SetTileLoading(const bool loading) {
+    this->tile_loading = loading;
+    this->tile_status->SetText("");
+    this->loading_track->SetVisible(loading && this->visible);
+    this->loading_bar->SetVisible(loading && this->visible);
+}
+
+void MapCanvas::UpdateTileLoadingAnimation() {
+    if (!this->tile_loading) return;
+    constexpr u64 CycleNanoseconds = 1'200'000'000ULL;
+    constexpr s32 TrackWidth = 260;
+    constexpr s32 BarWidth = 90;
+    const u64 phase = armTicksToNs(armGetSystemTick()) % CycleNanoseconds;
+    const u64 half_cycle = CycleNanoseconds / 2;
+    const u64 progress = phase <= half_cycle ? phase : CycleNanoseconds - phase;
+    const s32 offset = static_cast<s32>((progress * (TrackWidth - BarWidth)) / half_cycle);
+    this->loading_bar->SetX(this->x + 24 + offset);
+}
+
 s32 MapCanvas::GetWidth() const { return this->width; }
 s32 MapCanvas::GetHeight() const { return this->height; }
 
@@ -252,7 +278,7 @@ void MapCanvas::UpdateViewStatus() {
     const double latitude = std::atan(std::sinh(3.14159265358979323846 * (1.0 - 2.0 * y / WorldPixels)))
                           * 180.0 / 3.14159265358979323846;
     char status[96];
-    std::snprintf(status, sizeof(status), "XY: %.4f, %.4f ZM: %u%%", longitude, latitude, this->zoom_percent);
+    std::snprintf(status, sizeof(status), "X: %.3f, Y: %.3f, Zoom: %u%%", longitude, latitude, this->zoom_percent);
     this->view_status->SetText(status);
     this->RenderCachedTiles(false);
 }
@@ -283,7 +309,11 @@ void MapCanvas::SetViewState(const double center_x, const double center_y, const
 }
 
 void MapCanvas::SetVisible(const bool visible) {
+    this->visible = visible;
     for (const auto &element : this->elements) {
         element->SetVisible(visible);
     }
+    if (this->tile_image) this->tile_image->SetVisible(visible);
+    this->loading_track->SetVisible(visible && this->tile_loading);
+    this->loading_bar->SetVisible(visible && this->tile_loading);
 }

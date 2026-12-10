@@ -103,7 +103,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
         }
 
         if (this->active_tab == 0) {
-            if (this->active_tab == this->focused_tab && this->content_focused) {
+            if (this->active_tab == this->focused_tab && was_content_focused && this->content_focused) {
                 if (this->layer_control_focused && (down & HidNpadButton_Left)) {
                     this->layer_control_focused = false;
                     this->layer_control->SetFocused(false);
@@ -140,6 +140,8 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                 }
             }
         }
+    });
+    this->AddRenderCallback([this]() {
         this->UpdateTileLayer();
     });
 }
@@ -195,7 +197,7 @@ void HomeScreen::LoadProject(const ProjectState &state) {
     }
     this->RefreshLayerStack();
     this->map_canvas->SetViewState(state.center_x, state.center_y, state.zoom_percent);
-    this->map_canvas->SetTileStatus(state.layers.empty() ? "" : "タイルを取得中...");
+    this->map_canvas->SetTileLoading(!state.layers.empty());
 }
 
 ProjectState HomeScreen::CreateProjectState() const {
@@ -212,7 +214,7 @@ ProjectState HomeScreen::CreateProjectState() const {
 void HomeScreen::AddXyzLayer(const std::string &name, const std::string &url) {
     this->layer_control->AddLayer(name, url);
     this->requested_xyz_url.clear();
-    this->map_canvas->SetTileStatus("タイルを取得中...");
+    this->map_canvas->SetTileLoading(true);
 }
 
 void HomeScreen::RefreshLayerStack() {
@@ -228,9 +230,11 @@ void HomeScreen::RefreshLayerStack() {
 }
 
 void HomeScreen::UpdateTileLayer() {
+    this->map_canvas->UpdateTileLoadingAnimation();
     DownloadedTileBatch batch{};
     std::string error;
     if (this->xyz_tile_service->Poll(batch, error)) {
+        this->map_canvas->SetTileLoading(false);
         if (!batch.tiles.empty()) {
             this->map_canvas->SetTileBatch(batch);
             if (!error.empty()) this->map_canvas->SetTileStatus("一部のタイルを取得できませんでした");
@@ -246,7 +250,10 @@ void HomeScreen::UpdateTileLayer() {
         }
     }
 
-    if (this->xyz_tile_service->IsBusy()) return;
+    if (this->xyz_tile_service->IsBusy()) {
+        this->map_canvas->SetTileLoading(true);
+        return;
+    }
 
     const auto &layers = this->layer_control->GetLayers();
     const LayerControl::LayerInfo *next_layer = nullptr;
@@ -257,6 +264,7 @@ void HomeScreen::UpdateTileLayer() {
         }
     }
     if (!next_layer) {
+        this->map_canvas->SetTileLoading(false);
         this->map_canvas->SetTileStatus("");
         return;
     }
@@ -264,7 +272,10 @@ void HomeScreen::UpdateTileLayer() {
     const u64 now = armGetSystemTick();
     const bool source_changed = this->requested_xyz_url != next_layer->url;
     if (!source_changed && this->last_tile_request_ticks != 0 &&
-        armTicksToNs(now - this->last_tile_request_ticks) < 250'000'000ULL) return;
+        armTicksToNs(now - this->last_tile_request_ticks) < 250'000'000ULL) {
+        this->map_canvas->SetTileLoading(true);
+        return;
+    }
 
     if (this->xyz_tile_service->Request(next_layer->name, next_layer->url,
                                         this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
@@ -272,7 +283,7 @@ void HomeScreen::UpdateTileLayer() {
                                         this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
         this->requested_xyz_url = next_layer->url;
         this->last_tile_request_ticks = now;
-        this->map_canvas->SetTileStatus("タイルを取得中...");
+        this->map_canvas->SetTileLoading(true);
     }
 }
 

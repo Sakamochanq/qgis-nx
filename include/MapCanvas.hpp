@@ -16,6 +16,8 @@ public:
     void SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers);
     void SetAttribution(const std::string &text);
     void SetTileStatus(const std::string &text);
+    void SetTileLoading(const bool loading);
+    void UpdateTileLoadingAnimation();
     s32 GetWidth() const;
     s32 GetHeight() const;
     double GetCenterX() const;
@@ -44,6 +46,8 @@ private:
     pu::ui::elm::TextBlock::Ref view_status;
     pu::ui::elm::TextBlock::Ref attribution;
     pu::ui::elm::TextBlock::Ref tile_status;
+    pu::ui::elm::Rectangle::Ref loading_track;
+    pu::ui::elm::Rectangle::Ref loading_bar;
     pu::ui::elm::Image::Ref tile_image;
     std::vector<CachedSource> cached_sources;
     std::vector<std::pair<std::string, bool>> layer_stack;
@@ -55,4 +59,6 @@ private:
     double center_x = 0.0;
     double center_y = 0.0;
     u32 zoom_percent = 100;
+    bool visible = true;
+    bool tile_loading = false;
 };
