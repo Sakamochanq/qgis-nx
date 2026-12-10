@@ -4,10 +4,26 @@
 
 namespace {
     constexpr u64 SplashDurationMs = 5000;
+    constexpr s32 MusicFadeInMs = 800;
+    constexpr s32 MusicFadeOutMs = 800;
+    constexpr u64 MusicFadeOutStartMs = SplashDurationMs - MusicFadeOutMs;
 }
 
 void MainApplication::OnLoad() {
     this->joycon_led.Start();
+    // Request only the decoder we need. Requiring every optional mixer codec can
+    // make audio initialization fail even when MP3 playback itself is available.
+    this->audio_initialized = pu::audio::Initialize(MIX_INIT_MP3);
+    if (this->audio_initialized) {
+        this->splash_music = pu::audio::OpenMusic("romfs:/boot.mp3");
+        if (this->splash_music != nullptr) {
+            pu::audio::PlayMusicWithFadeIn(this->splash_music, -1, MusicFadeInMs);
+        } else {
+            std::fprintf(stderr, " Bonk! Failed: %s\n", Mix_GetError());
+        }
+    } else {
+        std::fprintf(stderr, "Bonk Initialization: %s\n", Mix_GetError());
+    }
     this->splash_screen = SplashScreen::New();
     this->home_screen = HomeScreen::New();
     this->home_screen->SetExitCallback([this]() { this->Close(); });
@@ -44,8 +60,17 @@ void MainApplication::Update() {
     const u32 progress = static_cast<u32>((clamped_ms * 100) / SplashDurationMs);
     this->splash_screen->SetProgress(progress);
 
+    if (!this->splash_music_fading_out && elapsed_ms >= MusicFadeOutStartMs && this->splash_music != nullptr) {
+        pu::audio::FadeOutMusic(MusicFadeOutMs);
+        this->splash_music_fading_out = true;
+    }
+
     if (elapsed_ms >= SplashDurationMs) {
         this->splash_finished = true;
+        if (this->splash_music != nullptr) {
+            pu::audio::StopMusic();
+            pu::audio::DestroyMusic(this->splash_music);
+        }
         this->LoadLayout(this->home_screen);
     }
 }
@@ -58,4 +83,12 @@ void MainApplication::Shutdown() {
         }
     }
     this->joycon_led.Stop();
+    if (this->audio_initialized) {
+        if (this->splash_music != nullptr) {
+            pu::audio::StopMusic();
+            pu::audio::DestroyMusic(this->splash_music);
+        }
+        pu::audio::Finalize();
+        this->audio_initialized = false;
+    }
 }
