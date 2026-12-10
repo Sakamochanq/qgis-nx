@@ -40,16 +40,36 @@ namespace {
         return value;
     }
 
-    std::string CachePath(const std::string &url) {
+    std::string CacheDirectoryName(const std::string &name) {
+        std::string safe_name;
+        safe_name.reserve(name.size());
+        for (const unsigned char c : name) {
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+                safe_name.push_back(static_cast<char>(c));
+            } else if (c >= 0x80) {
+                safe_name.push_back(static_cast<char>(c));
+            } else {
+                safe_name.push_back('_');
+            }
+        }
+        while (!safe_name.empty() && safe_name.front() == '.') safe_name.erase(safe_name.begin());
+        if (safe_name.empty()) safe_name = "XYZ_Tile";
+        return safe_name;
+    }
+
+    std::string CachePath(const std::string &layer_name, const std::string &url) {
         u64 hash = 1469598103934665603ULL;
         for (const unsigned char c : url) {
             hash ^= c;
             hash *= 1099511628211ULL;
         }
-        char path[96];
-        std::snprintf(path, sizeof(path), "sdmc:/switch/qgis-nx/cache/%016llx.png",
-                      static_cast<unsigned long long>(hash));
-        return path;
+        return "sdmc:/switch/qgis-nx/cache/" + CacheDirectoryName(layer_name) + "/" +
+            [&hash]() {
+                char filename[24];
+                std::snprintf(filename, sizeof(filename), "%016llx.png", static_cast<unsigned long long>(hash));
+                return std::string(filename);
+            }();
     }
 
     bool ReadCache(const std::string &path, std::vector<unsigned char> &bytes) {
@@ -71,6 +91,8 @@ namespace {
         mkdir("sdmc:/switch", 0777);
         mkdir("sdmc:/switch/qgis-nx", 0777);
         mkdir("sdmc:/switch/qgis-nx/cache", 0777);
+        const size_t separator = path.find_last_of('/');
+        if (separator != std::string::npos) mkdir(path.substr(0, separator).c_str(), 0777);
         FILE *file = std::fopen(path.c_str(), "wb");
         if (!file) return;
         std::fwrite(bytes.data(), 1, bytes.size(), file);
@@ -115,7 +137,8 @@ XyzTileService::~XyzTileService() {
     if (this->socket_initialized) socketExit();
 }
 
-bool XyzTileService::Request(const std::string &url_template, const double center_x, const double center_y,
+bool XyzTileService::Request(const std::string &layer_name, const std::string &url_template,
+                             const double center_x, const double center_y,
                              const u32 zoom_percent, const s32 width, const s32 height) {
     std::lock_guard<std::mutex> lock(this->mutex);
     if (this->busy || url_template.empty() || width <= 0 || height <= 0) return false;
@@ -170,11 +193,11 @@ bool XyzTileService::Request(const std::string &url_template, const double cente
     this->result_error.clear();
     this->result = batch;
     this->result.tiles.clear();
-    this->worker = std::thread(&XyzTileService::Download, this, url_template, std::move(batch), std::move(requests));
+    this->worker = std::thread(&XyzTileService::Download, this, layer_name, std::move(batch), std::move(requests));
     return true;
 }
 
-void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vector<TileRequest> requests) {
+void XyzTileService::Download(std::string layer_name, DownloadedTileBatch batch, std::vector<TileRequest> requests) {
     std::atomic<size_t> next_request{ 0 };
     std::mutex error_mutex;
     std::string error;
@@ -183,10 +206,9 @@ void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vecto
         const size_t request_index = next_request.fetch_add(1);
         if (request_index >= requests.size()) break;
         const auto &request = requests[request_index];
-        const std::string cache_path = CachePath(request.url);
-        const bool cache_allowed = request.url.find("google.com") == std::string::npos;
+        const std::string cache_path = CachePath(layer_name, request.url);
         DownloadedTile tile = { request.x, request.y, {} };
-        if (!cache_allowed || !ReadCache(cache_path, tile.bytes)) {
+        if (!ReadCache(cache_path, tile.bytes)) {
             CURL *curl = curl_easy_init();
             if (!curl) {
                 std::lock_guard<std::mutex> error_lock(error_mutex);
@@ -226,10 +248,8 @@ void XyzTileService::Download(std::string, DownloadedTileBatch batch, std::vecto
                 continue;
             }
             tile.bytes = std::move(buffer.bytes);
-            if (cache_allowed) {
-                std::lock_guard<std::mutex> cache_lock(CacheWriteMutex);
-                WriteCache(cache_path, tile.bytes);
-            }
+            std::lock_guard<std::mutex> cache_lock(CacheWriteMutex);
+            WriteCache(cache_path, tile.bytes);
         }
         {
             std::lock_guard<std::mutex> lock(this->mutex);

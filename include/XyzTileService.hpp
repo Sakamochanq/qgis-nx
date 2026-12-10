@@ -33,7 +33,8 @@ public:
     XyzTileService(const XyzTileService &) = delete;
     XyzTileService &operator=(const XyzTileService &) = delete;
 
-    bool Request(const std::string &url_template, const double center_x, const double center_y,
+    bool Request(const std::string &layer_name, const std::string &url_template,
+                 const double center_x, const double center_y,
                  const u32 zoom_percent, const s32 width, const s32 height);
     bool Poll(DownloadedTileBatch &batch, std::string &error);
     bool IsBusy() const;
@@ -45,7 +46,7 @@ private:
         std::string url;
     };
 
-    void Download(std::string url_template, DownloadedTileBatch batch,
+    void Download(std::string layer_name, DownloadedTileBatch batch,
                   std::vector<TileRequest> requests);
 
     mutable std::mutex mutex;

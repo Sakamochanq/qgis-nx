@@ -266,7 +266,8 @@ void HomeScreen::UpdateTileLayer() {
     if (!source_changed && this->last_tile_request_ticks != 0 &&
         armTicksToNs(now - this->last_tile_request_ticks) < 250'000'000ULL) return;
 
-    if (this->xyz_tile_service->Request(next_layer->url, this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
+    if (this->xyz_tile_service->Request(next_layer->name, next_layer->url,
+                                        this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
                                         this->map_canvas->GetZoomPercent(),
                                         this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
         this->requested_xyz_url = next_layer->url;
