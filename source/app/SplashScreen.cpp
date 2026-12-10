@@ -39,10 +39,6 @@ SplashScreen::SplashScreen() : pu::ui::Layout() {
     this->progress_fill = Rectangle::New(420, 730, 0, 10, Highlight, 5);
     this->Add(this->progress_fill);
 
-    this->progress_text = TextBlock::New(1530, 720, "0%");
-    this->progress_text->SetColor(Highlight);
-    this->Add(this->progress_text);
-
     auto footer = TextBlock::New(420, 780, "Not Long term Release :)");
     footer->SetColor(Muted);
     this->Add(footer);
@@ -51,8 +47,6 @@ SplashScreen::SplashScreen() : pu::ui::Layout() {
 void SplashScreen::SetProgress(const u32 progress) {
     const u32 safe_progress = progress > 100 ? 100 : progress;
     this->progress_fill->SetWidth((1080 * safe_progress) / 100);
-    this->progress_text->SetText(std::to_string(safe_progress) + "%");
-
     const char *status = "Nintendo Switchを起動中";
     if (safe_progress >= 20) status = "GUIを構成しています";
     if (safe_progress >= 40) status = "地図ビューを準備しています";
