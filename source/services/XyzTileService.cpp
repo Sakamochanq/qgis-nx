@@ -12,7 +12,7 @@ namespace {
     constexpr double TilePixels = 256.0;
     constexpr std::time_t CacheTtlSeconds = 7 * 24 * 60 * 60;
     constexpr size_t MaxTileBytes = 4 * 1024 * 1024;
-    constexpr size_t DownloadWorkers = 3;
+    constexpr size_t DownloadWorkers = 6;
     std::mutex CacheWriteMutex;
 
     struct Buffer {
@@ -179,6 +179,8 @@ bool XyzTileService::Request(const std::string &layer_name, const std::string &u
 
     DownloadedTileBatch batch = { zoom, width, height, left, top, tile_size, url_template, {} };
     std::vector<TileRequest> requests;
+    const double center_tile_x = (left + width / 2.0) / tile_size;
+    const double center_tile_y = (top + height / 2.0) / tile_size;
     for (s32 y = first_y; y <= last_y; y++) {
         if (y < 0 || y >= tile_count) continue;
         for (s32 x = first_x; x <= last_x; x++) {
@@ -186,6 +188,16 @@ bool XyzTileService::Request(const std::string &layer_name, const std::string &u
             requests.push_back({ x, y, TileUrl(url_template, zoom, wrapped_x, y) });
         }
     }
+    std::stable_sort(requests.begin(), requests.end(), [center_tile_x, center_tile_y](const TileRequest &a, const TileRequest &b) {
+        const double ax = std::abs(a.x - center_tile_x);
+        const double ay = std::abs(a.y - center_tile_y);
+        const double bx = std::abs(b.x - center_tile_x);
+        const double by = std::abs(b.y - center_tile_y);
+        const double a_ring = std::max(ax, ay);
+        const double b_ring = std::max(bx, by);
+        if (a_ring != b_ring) return a_ring < b_ring;
+        return ax * ax + ay * ay < bx * bx + by * by;
+    });
 
     this->cancel = false;
     this->busy = true;
@@ -202,6 +214,8 @@ void XyzTileService::Download(std::string layer_name, DownloadedTileBatch batch,
     std::mutex error_mutex;
     std::string error;
     auto download_worker = [&]() {
+      CURL *curl = curl_easy_init();
+      char curl_error[CURL_ERROR_SIZE] = {};
       while (!this->cancel.load()) {
         const size_t request_index = next_request.fetch_add(1);
         if (request_index >= requests.size()) break;
@@ -209,14 +223,13 @@ void XyzTileService::Download(std::string layer_name, DownloadedTileBatch batch,
         const std::string cache_path = CachePath(layer_name, request.url);
         DownloadedTile tile = { request.x, request.y, {} };
         if (!ReadCache(cache_path, tile.bytes)) {
-            CURL *curl = curl_easy_init();
             if (!curl) {
                 std::lock_guard<std::mutex> error_lock(error_mutex);
                 if (error.empty()) error = "HTTP初期化に失敗しました";
                 continue;
             }
             Buffer buffer;
-            char curl_error[CURL_ERROR_SIZE] = {};
+            curl_error[0] = '\0';
             curl_easy_setopt(curl, CURLOPT_URL, request.url.c_str());
             curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curl_error);
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -233,7 +246,6 @@ void XyzTileService::Download(std::string layer_name, DownloadedTileBatch batch,
             const CURLcode code = curl_easy_perform(curl);
             long response = 0;
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response);
-            curl_easy_cleanup(curl);
             if (code != CURLE_OK || response != 200 || buffer.bytes.size() < 8 ||
                 buffer.bytes[0] != 0x89 || buffer.bytes[1] != 'P' || buffer.bytes[2] != 'N' || buffer.bytes[3] != 'G') {
                 if (!this->cancel.load()) {
@@ -257,6 +269,7 @@ void XyzTileService::Download(std::string layer_name, DownloadedTileBatch batch,
             this->ready = true;
         }
       }
+      if (curl) curl_easy_cleanup(curl);
     };
 
     std::vector<std::thread> workers;
@@ -284,8 +297,14 @@ bool XyzTileService::Poll(DownloadedTileBatch &batch, std::string &error) {
     {
         std::lock_guard<std::mutex> lock(this->mutex);
         if (!this->ready) return false;
-        batch = this->result;
-        this->result.tiles.clear();
+        batch.zoom = this->result.zoom;
+        batch.width = this->result.width;
+        batch.height = this->result.height;
+        batch.left = this->result.left;
+        batch.top = this->result.top;
+        batch.tile_size = this->result.tile_size;
+        batch.source_key = this->result.source_key;
+        batch.tiles = std::move(this->result.tiles);
         error = std::move(this->result_error);
         this->ready = false;
     }

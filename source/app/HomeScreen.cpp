@@ -316,7 +316,7 @@ void HomeScreen::UpdateTileLayer() {
     if (this->xyz_tile_service->Poll(batch, error)) {
         this->map_canvas->SetTileLoading(false);
         if (!batch.tiles.empty()) {
-            this->map_canvas->SetTileBatch(batch);
+            this->map_canvas->SetTileBatch(std::move(batch));
             if (!error.empty()) this->map_canvas->SetTileStatus("一部のタイルを取得できませんでした");
         } else if (!error.empty()) {
             this->map_canvas->SetTileStatus("タイルを取得できませんでした");
@@ -331,6 +331,10 @@ void HomeScreen::UpdateTileLayer() {
     }
 
     if (this->xyz_tile_service->IsBusy()) {
+        this->map_canvas->SetTileLoading(true);
+        return;
+    }
+    if (this->map_canvas->HasPendingTiles()) {
         this->map_canvas->SetTileLoading(true);
         return;
     }

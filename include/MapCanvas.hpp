@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <deque>
 #include <XyzTileService.hpp>
 
 class MapCanvas {
@@ -12,7 +13,7 @@ public:
     ~MapCanvas();
     void SetVisible(const bool visible);
     void HandleControllerInput(const u64 buttons_down, const u64 buttons_held);
-    void SetTileBatch(const DownloadedTileBatch &batch);
+    void SetTileBatch(DownloadedTileBatch batch);
     void SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers);
     void SetAttribution(const std::string &text);
     void SetTileStatus(const std::string &text);
@@ -25,16 +26,18 @@ public:
     u32 GetZoomPercent() const;
     void SetViewState(const double center_x, const double center_y, const u32 zoom_percent);
     bool HasTileCoverage(const std::string &source_key) const;
+    bool HasPendingTiles() const;
 
 private:
     pu::ui::Layout &layout;
     void UpdateViewStatus();
     void RenderCachedTiles(const bool force);
+    void ProcessOnePendingTile();
 
     struct CachedTile {
         s32 x;
         s32 y;
-        SDL_Surface *surface;
+        pu::sdl2::TextureHandle::Ref texture;
     };
     struct CachedSource {
         std::string source;
@@ -48,10 +51,15 @@ private:
     pu::ui::elm::TextBlock::Ref tile_status;
     pu::ui::elm::Rectangle::Ref loading_track;
     pu::ui::elm::Rectangle::Ref loading_bar;
-    pu::ui::elm::Image::Ref tile_image;
+    pu::ui::elm::Element::Ref tile_layer;
     std::vector<CachedSource> cached_sources;
+    struct PendingTile {
+        std::string source_key;
+        s32 zoom;
+        DownloadedTile tile;
+    };
+    std::deque<PendingTile> pending_tiles;
     std::vector<std::pair<std::string, bool>> layer_stack;
-    u64 last_preview_ticks = 0;
     s32 x = 0;
     s32 y = 0;
     s32 width = 0;
@@ -61,4 +69,5 @@ private:
     u32 zoom_percent = 100;
     bool visible = true;
     bool tile_loading = false;
+    bool render_dirty = false;
 };
