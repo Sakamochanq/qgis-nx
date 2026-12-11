@@ -3,7 +3,7 @@
 #include <string>
 
 namespace {
-    constexpr u64 SplashDurationMs = 5000;
+    constexpr u64 SplashDurationMs = 13000;
     constexpr s32 MusicFadeInMs = 800;
     constexpr s32 MusicFadeOutMs = 800;
     constexpr u64 MusicFadeOutStartMs = SplashDurationMs - MusicFadeOutMs;
