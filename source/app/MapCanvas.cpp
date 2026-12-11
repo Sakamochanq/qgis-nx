@@ -257,12 +257,12 @@ void MapCanvas::HandleControllerInput(const u64 buttons_down, const u64 buttons_
         this->UpdateViewStatus();
     }
 
-    if (buttons_down & HidNpadButton_Plus) {
+    if (buttons_down & HidNpadButton_ZL) {
         const size_t index = CurrentZoomIndex(this->zoom_percent);
         if (index + 1 < ZoomLevels.size()) this->zoom_percent = ZoomLevels[index + 1];
         this->UpdateViewStatus();
     }
-    if (buttons_down & HidNpadButton_Minus) {
+    if (buttons_down & HidNpadButton_ZR) {
         const size_t index = CurrentZoomIndex(this->zoom_percent);
         if (index > 0) this->zoom_percent = ZoomLevels[index - 1];
         this->UpdateViewStatus();

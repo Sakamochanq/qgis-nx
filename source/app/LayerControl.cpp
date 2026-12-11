@@ -9,7 +9,7 @@ namespace {
     constexpr pu::ui::Color Muted = { 155, 158, 163, 255 };
     constexpr pu::ui::Color Highlight = { 12, 248, 200, 255 };
     constexpr pu::ui::Color Divider = { 83, 85, 88, 255 };
-    constexpr u32 MaxVisibleRows = 8;
+    constexpr u32 MaxVisibleRows = 4;
     constexpr s32 RowHeight = 72;
     constexpr s32 RowStep = 82;
 }
