@@ -5,6 +5,51 @@
 #include <ctime>
 
 namespace {
+    struct TileDraw {
+        pu::sdl2::TextureHandle::Ref texture;
+        SDL_Rect destination;
+    };
+
+    class TileLayerElement : public pu::ui::elm::Element {
+    public:
+        TileLayerElement(const s32 x, const s32 y, const s32 width, const s32 height)
+            : x(x), y(y), width(width), height(height) {}
+
+        s32 GetX() override { return this->x; }
+        s32 GetY() override { return this->y; }
+        s32 GetWidth() override { return this->width; }
+        s32 GetHeight() override { return this->height; }
+        void SetTiles(std::vector<TileDraw> tiles) { this->tiles = std::move(tiles); }
+
+        void OnRender(pu::ui::render::Renderer::Ref &, const s32 x, const s32 y) override {
+            SDL_Renderer *renderer = pu::ui::render::GetMainRenderer();
+            if (!renderer || this->tiles.empty()) return;
+
+            const SDL_bool had_clip = SDL_RenderIsClipEnabled(renderer);
+            SDL_Rect previous_clip{};
+            SDL_RenderGetClipRect(renderer, &previous_clip);
+            const SDL_Rect clip = { x, y, this->width, this->height };
+            SDL_RenderSetClipRect(renderer, &clip);
+            for (const auto &tile : this->tiles) {
+                if (!tile.texture || !tile.texture->Get()) continue;
+                SDL_Rect destination = tile.destination;
+                destination.x += x;
+                destination.y += y;
+                SDL_RenderCopy(renderer, tile.texture->Get(), nullptr, &destination);
+            }
+            SDL_RenderSetClipRect(renderer, had_clip ? &previous_clip : nullptr);
+        }
+
+        void OnInput(const u64, const u64, const u64, const pu::ui::TouchPoint) override {}
+
+    private:
+        s32 x;
+        s32 y;
+        s32 width;
+        s32 height;
+        std::vector<TileDraw> tiles;
+    };
+
     constexpr pu::ui::Color CanvasBorder = { 81, 86, 89, 255 };
     constexpr pu::ui::Color CanvasBackground = { 211, 218, 216, 255 };
     constexpr pu::ui::Color Reticle = { 12, 248, 200, 255 };
@@ -29,6 +74,7 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->height = height - 6;
     auto border = pu::ui::elm::Rectangle::New(x, y, width, height, CanvasBorder);
     auto canvas = pu::ui::elm::Rectangle::New(x + 3, y + 3, width - 6, height - 6, CanvasBackground);
+    this->tile_layer = std::make_shared<TileLayerElement>(x + 3, y + 3, width - 6, height - 6);
     const s32 center_x = x + (width / 2);
     const s32 center_y = y + (height / 2);
     auto reticle_horizontal = pu::ui::elm::Rectangle::New(center_x - 16, center_y - 1, 32, 2, Reticle);
@@ -49,7 +95,7 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->loading_bar = pu::ui::elm::Rectangle::New(x + 24, y + 62, 90, 10, LoadingBar);
     this->loading_track->SetVisible(false);
     this->loading_bar->SetVisible(false);
-    this->elements = { border, canvas, reticle_horizontal, reticle_vertical,
+    this->elements = { border, canvas, this->tile_layer, reticle_horizontal, reticle_vertical,
                        this->view_status, this->tile_status, this->loading_track, this->loading_bar,
                        this->attribution };
     for (const auto &element : this->elements) {
@@ -67,61 +113,65 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->UpdateViewStatus();
 }
 
-MapCanvas::~MapCanvas() {
-    for (auto &source : this->cached_sources) {
-        for (auto &tile : source.tiles) SDL_FreeSurface(tile.surface);
+MapCanvas::~MapCanvas() = default;
+
+void MapCanvas::SetTileBatch(DownloadedTileBatch batch) {
+    if (batch.width != this->width || batch.height != this->height) return;
+    for (auto &tile : batch.tiles) {
+        this->pending_tiles.push_back({ batch.source_key, batch.zoom, std::move(tile) });
     }
 }
 
-void MapCanvas::SetTileBatch(const DownloadedTileBatch &batch) {
-    if (batch.width != this->width || batch.height != this->height) return;
+void MapCanvas::ProcessOnePendingTile() {
+    if (this->pending_tiles.empty()) return;
+    PendingTile pending = std::move(this->pending_tiles.front());
+    this->pending_tiles.pop_front();
+
     auto found_source = std::find_if(this->cached_sources.begin(), this->cached_sources.end(),
-        [&batch](const CachedSource &source) { return source.source == batch.source_key; });
+        [&pending](const CachedSource &source) { return source.source == pending.source_key; });
     if (found_source == this->cached_sources.end()) {
-        this->cached_sources.push_back({ batch.source_key, batch.zoom, {} });
+        this->cached_sources.push_back({ pending.source_key, pending.zoom, {} });
         found_source = this->cached_sources.end() - 1;
-    } else if (found_source->zoom != batch.zoom) {
-        for (auto &tile : found_source->tiles) SDL_FreeSurface(tile.surface);
+    } else if (found_source->zoom != pending.zoom) {
         found_source->tiles.clear();
-        found_source->zoom = batch.zoom;
+        found_source->zoom = pending.zoom;
+        this->render_dirty = true;
     }
     if (found_source->zoom < 0) return;
     const s32 tile_count = 1 << found_source->zoom;
-    for (const auto &tile : batch.tiles) {
-        const s32 canonical_x = ((tile.x % tile_count) + tile_count) % tile_count;
-        const auto found = std::find_if(found_source->tiles.begin(), found_source->tiles.end(),
-            [canonical_x, &tile](const CachedTile &cached) { return cached.x == canonical_x && cached.y == tile.y; });
-        if (found != found_source->tiles.end()) continue;
-        SDL_RWops *rw = SDL_RWFromConstMem(tile.bytes.data(), static_cast<int>(tile.bytes.size()));
-        if (!rw) continue;
-        SDL_Surface *source = IMG_Load_RW(rw, 1);
-        if (!source) continue;
-        found_source->tiles.push_back({ canonical_x, tile.y, source });
-    }
-    if (found_source->tiles.size() > 128) {
-        const size_t remove_count = found_source->tiles.size() - 128;
-        for (size_t i = 0; i < remove_count; i++) SDL_FreeSurface(found_source->tiles[i].surface);
-        found_source->tiles.erase(found_source->tiles.begin(), found_source->tiles.begin() + remove_count);
-    }
-    this->RenderCachedTiles(true);
+    const s32 canonical_x = ((pending.tile.x % tile_count) + tile_count) % tile_count;
+    const auto found = std::find_if(found_source->tiles.begin(), found_source->tiles.end(),
+        [canonical_x, &pending](const CachedTile &cached) {
+            return cached.x == canonical_x && cached.y == pending.tile.y;
+        });
+    if (found != found_source->tiles.end()) return;
+
+    SDL_RWops *rw = SDL_RWFromConstMem(pending.tile.bytes.data(), static_cast<int>(pending.tile.bytes.size()));
+    if (!rw) return;
+    SDL_Surface *surface = IMG_Load_RW(rw, 1);
+    if (!surface) return;
+    const auto texture = pu::ui::render::ConvertToTexture(surface);
+    if (!texture) return;
+    found_source->tiles.push_back({ canonical_x, pending.tile.y, pu::sdl2::TextureHandle::New(texture) });
+    if (found_source->tiles.size() > 128) found_source->tiles.erase(found_source->tiles.begin());
+    this->render_dirty = true;
 }
 
 void MapCanvas::RenderCachedTiles(const bool force) {
-    const u64 now = armGetSystemTick();
-    if (!force && this->last_preview_ticks != 0 && armTicksToNs(now - this->last_preview_ticks) < 50'000'000ULL) return;
+    if (!force && !this->render_dirty) return;
 
     const double continuous_zoom = MapTileBaseZoom + std::log2(this->zoom_percent / 100.0);
     if (this->layer_stack.empty()) {
-        if (this->tile_image) this->tile_image->SetVisible(false);
+        std::static_pointer_cast<TileLayerElement>(this->tile_layer)->SetTiles({});
+        this->tile_layer->SetVisible(false);
+        this->render_dirty = false;
         return;
     }
     const double world_size = 256.0 * std::pow(2.0, continuous_zoom);
     const double pan_scale = this->zoom_percent / 100.0;
     const double left = world_size / 2.0 + this->center_x * pan_scale - this->width / 2.0;
     const double top = world_size / 2.0 + this->center_y * pan_scale - this->height / 2.0;
-    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, this->width, this->height, 32, SDL_PIXELFORMAT_RGBA32);
-    if (!surface) return;
-    SDL_FillRect(surface, nullptr, SDL_MapRGBA(surface->format, 211, 218, 216, 255));
+    std::vector<TileDraw> draws;
     for (auto layer = this->layer_stack.rbegin(); layer != this->layer_stack.rend(); ++layer) {
         if (!layer->second) continue;
         const auto source = std::find_if(this->cached_sources.begin(), this->cached_sources.end(),
@@ -133,33 +183,18 @@ void MapCanvas::RenderCachedTiles(const bool force) {
         for (const auto &tile : source->tiles) {
             const s32 wrapped_copy = static_cast<s32>(std::lround((center_tile - tile.x) / tile_count));
             const s32 display_x = tile.x + wrapped_copy * tile_count;
-            SDL_Rect destination = {
-                static_cast<int>(std::lround(display_x * tile_size - left)),
-                static_cast<int>(std::lround(tile.y * tile_size - top)),
-                static_cast<int>(std::lround(tile_size)),
-                static_cast<int>(std::lround(tile_size))
-            };
-            SDL_BlitScaled(tile.surface, nullptr, surface, &destination);
+            draws.push_back({ tile.texture, {
+                static_cast<s32>(std::lround(display_x * tile_size - left)),
+                static_cast<s32>(std::lround(tile.y * tile_size - top)),
+                static_cast<s32>(std::lround(tile_size)),
+                static_cast<s32>(std::lround(tile_size))
+            } });
         }
     }
-    const auto texture = pu::ui::render::ConvertToTexture(surface);
-    if (!texture) return;
-    if (!this->tile_image) {
-        this->tile_image = pu::ui::elm::Image::New(this->x + 3, this->y + 3, pu::sdl2::TextureHandle::New(texture));
-        this->tile_image->SetWidth(this->width);
-        this->tile_image->SetHeight(this->height);
-        const auto canvas_it = std::find(this->layout.GetElements().begin(), this->layout.GetElements().end(), this->elements[1]);
-        if (canvas_it != this->layout.GetElements().end()) {
-            this->layout.GetElements().insert(canvas_it + 1, this->tile_image);
-        } else {
-            this->layout.Add(this->tile_image);
-        }
-        this->elements.insert(this->elements.begin() + 2, this->tile_image);
-    } else {
-        this->tile_image->SetImage(pu::sdl2::TextureHandle::New(texture));
-    }
-    this->tile_image->SetVisible(this->visible);
-    this->last_preview_ticks = now;
+    auto tile_layer = std::static_pointer_cast<TileLayerElement>(this->tile_layer);
+    tile_layer->SetTiles(std::move(draws));
+    this->tile_layer->SetVisible(this->visible && !this->layer_stack.empty());
+    this->render_dirty = false;
     this->tile_status->SetText("");
 }
 
@@ -195,6 +230,10 @@ bool MapCanvas::HasTileCoverage(const std::string &source_key) const {
     return true;
 }
 
+bool MapCanvas::HasPendingTiles() const {
+    return !this->pending_tiles.empty();
+}
+
 void MapCanvas::SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers) {
     this->layer_stack = layers;
     this->RenderCachedTiles(true);
@@ -225,6 +264,8 @@ void MapCanvas::SetTileLoading(const bool loading) {
 }
 
 void MapCanvas::UpdateTileLoadingAnimation() {
+    this->ProcessOnePendingTile();
+    if (this->render_dirty) this->RenderCachedTiles(false);
     if (!this->tile_loading) return;
     constexpr u64 CycleNanoseconds = 1'200'000'000ULL;
     constexpr s32 TrackWidth = 260;
@@ -280,6 +321,7 @@ void MapCanvas::UpdateViewStatus() {
     char status[96];
     std::snprintf(status, sizeof(status), "X: %.3f, Y: %.3f, Zoom: %u%%", longitude, latitude, this->zoom_percent);
     this->view_status->SetText(status);
+    this->render_dirty = true;
     this->RenderCachedTiles(false);
 }
 
@@ -313,7 +355,6 @@ void MapCanvas::SetVisible(const bool visible) {
     for (const auto &element : this->elements) {
         element->SetVisible(visible);
     }
-    if (this->tile_image) this->tile_image->SetVisible(visible);
     this->loading_track->SetVisible(visible && this->tile_loading);
     this->loading_bar->SetVisible(visible && this->tile_loading);
 }
