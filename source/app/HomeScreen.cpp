@@ -95,7 +95,6 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
         if (down & HidNpadButton_Plus) {
             if (this->drawer_open) {
-                if (this->active_tab != 0) this->ActivateTab(0);
                 this->CloseDrawer();
             } else {
                 this->OpenDrawer();
@@ -239,6 +238,7 @@ void HomeScreen::OpenDrawer() {
 
 void HomeScreen::CloseDrawer() {
     if (!this->drawer_open && !this->drawer_animating) return;
+    if (this->active_tab != 0) this->ActivateTab(0);
     this->drawer_open = false;
     this->drawer_animating = true;
     this->drawer_start_offset = this->drawer_offset;
@@ -258,7 +258,9 @@ void HomeScreen::UpdateDrawerAnimation() {
     const u64 clamped = std::min(elapsed, DurationNanoseconds);
     const s32 target = this->drawer_open ? 0 : -430;
     const s32 distance = target - this->drawer_start_offset;
-    this->SetDrawerOffset(this->drawer_start_offset + static_cast<s32>((distance * clamped) / DurationNanoseconds));
+    const double progress = static_cast<double>(clamped) / DurationNanoseconds;
+    const double eased = progress * progress * (3.0 - 2.0 * progress);
+    this->SetDrawerOffset(this->drawer_start_offset + static_cast<s32>(std::lround(distance * eased)));
     if (clamped < DurationNanoseconds) return;
 
     this->SetDrawerOffset(target);
