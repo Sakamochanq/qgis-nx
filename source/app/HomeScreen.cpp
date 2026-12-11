@@ -60,7 +60,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(this->active_number);
 
     this->layer_control = std::make_unique<LayerControl>(*this, 1480, 540, 390, 420);
-    this->layer_control->SetVisible(false);
+    this->layer_control->SetFocused(true);
     this->layer_control->SetChangedCallback([this]() { this->RefreshLayerStack(); });
     this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
     this->xyz_tile_tab->SetVisible(false);
@@ -94,11 +94,22 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
 
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
         if (down & HidNpadButton_Plus) {
-            if (this->drawer_open) this->CloseDrawer();
-            else this->OpenDrawer();
+            if (this->drawer_open) {
+                if (this->active_tab != 0) this->ActivateTab(0);
+                this->CloseDrawer();
+            } else {
+                this->OpenDrawer();
+            }
             return;
         }
         if (!this->drawer_open) {
+            if (this->active_tab == 0 &&
+                ((down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_A)) || !touch.IsEmpty())) {
+                this->layer_control->HandleInput(down, touch, [this](const std::string &title, const std::string &content,
+                        const std::vector<std::string> &options, const bool cancel) {
+                    return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
+                });
+            }
             this->map_canvas->HandleControllerInput(down, held);
             return;
         }
@@ -195,12 +206,13 @@ void HomeScreen::ActivateTab(const u32 index) {
     const bool is_map_tab = index == 0;
     const bool is_xyz_tab = index == 2;
     const bool show_contents = this->drawer_open && !this->drawer_animating;
+    this->layer_control->SetFocused(is_map_tab && !this->drawer_open);
     this->content_background->SetVisible(show_contents && !is_map_tab);
     for (u32 i = 0; i < this->help_text.size(); i++) {
         this->help_text[i]->SetVisible(show_contents && is_help_tab);
     }
     this->map_canvas->SetVisible(true);
-    this->layer_control->SetVisible(show_contents && is_map_tab);
+    this->layer_control->SetVisible(is_map_tab);
     this->xyz_tile_tab->SetVisible(show_contents && is_xyz_tab);
     this->active_number->SetVisible(show_contents && !is_map_tab && !is_help_tab && !is_xyz_tab);
     if (!is_map_tab && !is_help_tab && !is_xyz_tab) {
@@ -215,7 +227,7 @@ void HomeScreen::OpenDrawer() {
     this->drawer_animating = true;
     this->drawer_start_offset = this->drawer_offset;
     this->drawer_animation_started = armGetSystemTick();
-    this->layer_control->SetVisible(false);
+    this->layer_control->SetFocused(false);
     this->xyz_tile_tab->SetVisible(false);
     this->content_background->SetVisible(false);
     for (auto &line : this->help_text) line->SetVisible(false);
@@ -231,8 +243,8 @@ void HomeScreen::CloseDrawer() {
     this->drawer_animating = true;
     this->drawer_start_offset = this->drawer_offset;
     this->drawer_animation_started = armGetSystemTick();
+    this->layer_control->SetFocused(this->active_tab == 0);
     this->content_background->SetVisible(false);
-    this->layer_control->SetVisible(false);
     this->xyz_tile_tab->SetVisible(false);
     for (auto &line : this->help_text) line->SetVisible(false);
     this->content_focused = false;

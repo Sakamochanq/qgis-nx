@@ -2,13 +2,13 @@
 #include <algorithm>
 
 namespace {
-    constexpr pu::ui::Color Panel = { 47, 50, 54, 255 };
-    constexpr pu::ui::Color PanelDark = { 37, 39, 42, 255 };
-    constexpr pu::ui::Color PanelFocus = { 57, 64, 67, 255 };
+    constexpr pu::ui::Color Panel = { 47, 50, 54, 185 };
+    constexpr pu::ui::Color PanelDark = { 37, 39, 42, 150 };
+    constexpr pu::ui::Color PanelFocus = { 57, 64, 67, 185 };
     constexpr pu::ui::Color White = { 242, 242, 242, 255 };
     constexpr pu::ui::Color Muted = { 155, 158, 163, 255 };
     constexpr pu::ui::Color Highlight = { 12, 248, 200, 255 };
-    constexpr pu::ui::Color Divider = { 83, 85, 88, 255 };
+    constexpr pu::ui::Color Divider = { 83, 85, 88, 160 };
     constexpr u32 MaxVisibleRows = 4;
     constexpr s32 RowHeight = 72;
     constexpr s32 RowStep = 82;
