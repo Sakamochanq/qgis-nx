@@ -1,10 +1,13 @@
 #include <ProjectFileService.hpp>
+#include <CrsTransform.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <limits>
 #include <sys/stat.h>
 #include <zlib.h>
 
@@ -216,6 +219,9 @@ namespace {
     }
 
     std::string BuildQgs(const ProjectState &state) {
+        const std::string crs = CrsTransform::IsSupported(state.crs) ? state.crs : "EPSG:3857";
+        const std::string epsg = crs.substr(crs.find(':') + 1);
+        const bool geographic = crs == "EPSG:4326" || crs == "EPSG:4612" || crs == "EPSG:6668";
         const double world_pixels = 256.0 * (1 << BaseZoom);
         const double center_mx = state.center_x / world_pixels * (2.0 * EarthHalf);
         const double center_my = -state.center_y / world_pixels * (2.0 * EarthHalf);
@@ -223,13 +229,41 @@ namespace {
         const double map_unit_per_pixel = (2.0 * EarthHalf) / world_pixels;
         const double half_width = (930.0 / (2.0 * scale)) * map_unit_per_pixel;
         const double half_height = (754.0 / (2.0 * scale)) * map_unit_per_pixel;
+        double xmin = center_mx - half_width;
+        double xmax = center_mx + half_width;
+        double ymin = center_my - half_height;
+        double ymax = center_my + half_height;
+        if (crs != "EPSG:3857") {
+            xmin = ymin = std::numeric_limits<double>::infinity();
+            xmax = ymax = -std::numeric_limits<double>::infinity();
+            for (const Coordinate &corner : std::array<Coordinate, 4>{{
+                    { center_mx - half_width, center_my - half_height },
+                    { center_mx - half_width, center_my + half_height },
+                    { center_mx + half_width, center_my - half_height },
+                    { center_mx + half_width, center_my + half_height } }}) {
+                Coordinate projected{};
+                if (!CrsTransform::Transform(corner, "EPSG:3857", crs, projected)) continue;
+                xmin = std::min(xmin, projected.x);
+                xmax = std::max(xmax, projected.x);
+                ymin = std::min(ymin, projected.y);
+                ymax = std::max(ymax, projected.y);
+            }
+            if (!std::isfinite(xmin) || !std::isfinite(xmax) || !std::isfinite(ymin) || !std::isfinite(ymax)) {
+                xmin = center_mx - half_width;
+                xmax = center_mx + half_width;
+                ymin = center_my - half_height;
+                ymax = center_my + half_height;
+            }
+        }
+        const std::string spatial_ref = "<spatialrefsys><srid>" + epsg + "</srid><authid>" + crs +
+            "</authid><description>" + crs + "</description></spatialrefsys>";
 
         std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
         xml += "<qgis version=\"3.40.0-Bratislava\" projectname=\"qgis-nx\" qgisNxCenterX=\"" + std::to_string(state.center_x) +
                "\" qgisNxCenterY=\"" + std::to_string(state.center_y) + "\" qgisNxZoom=\"" + std::to_string(state.zoom_percent) +
-               "\" qgisNxCrs=\"" + XmlEscape(state.crs) + "\">\n";
+               "\" qgisNxCrs=\"" + XmlEscape(crs) + "\">\n";
         xml += "<homePath path=\"\"/><title>QGIS Nx</title>\n";
-        xml += "<projectCrs><spatialrefsys><wkt>PROJCRS[&quot;WGS 84 / Pseudo-Mercator&quot;]</wkt><proj4>+proj=merc +a=6378137 +b=6378137 +units=m +no_defs</proj4><srsid>3857</srsid><srid>3857</srid><authid>EPSG:3857</authid><description>WGS 84 / Pseudo-Mercator</description><projectionacronym>merc</projectionacronym><ellipsoidacronym>WGS84</ellipsoidacronym><geographicflag>false</geographicflag></spatialrefsys></projectCrs>\n";
+        xml += "<projectCrs>" + spatial_ref + "</projectCrs>\n";
         xml += "<layer-tree-group checked=\"Qt::Checked\" name=\"\" expanded=\"1\">\n";
         for (size_t i = 0; i < state.layers.size(); i++) {
             const auto &layer = state.layers[i];
@@ -239,8 +273,8 @@ namespace {
         }
         xml += "</layer-tree-group>\n";
         char view[512];
-        std::snprintf(view, sizeof(view), "<mapcanvas name=\"theMapCanvas\" annotationsVisible=\"1\"><units>meters</units><extent><xmin>%.12f</xmin><ymin>%.12f</ymin><xmax>%.12f</xmax><ymax>%.12f</ymax></extent><rotation>0</rotation><destinationsrs><spatialrefsys><authid>EPSG:3857</authid></spatialrefsys></destinationsrs></mapcanvas>\n",
-            center_mx - half_width, center_my - half_height, center_mx + half_width, center_my + half_height);
+        std::snprintf(view, sizeof(view), "<mapcanvas name=\"theMapCanvas\" annotationsVisible=\"1\"><units>%s</units><extent><xmin>%.12f</xmin><ymin>%.12f</ymin><xmax>%.12f</xmax><ymax>%.12f</ymax></extent><rotation>0</rotation><destinationsrs>%s</destinationsrs></mapcanvas>\n",
+            geographic ? "degrees" : "meters", xmin, ymin, xmax, ymax, spatial_ref.c_str());
         xml += view;
         xml += "<projectlayers>\n";
         for (size_t i = 0; i < state.layers.size(); i++) {
@@ -258,8 +292,8 @@ namespace {
         for (size_t i = 0; i < state.layers.size(); i++) xml += "<layer id=\"" + LayerId(state.layers[i], i) + "\"/>";
         xml += "</layerorder><properties><Paths><Absolute type=\"bool\">false</Absolute></Paths><SpatialRefSys><ProjectionsEnabled type=\"int\">1</ProjectionsEnabled></SpatialRefSys></properties><visibility-presets/><transformContext/><projectMetadata><identifier/><parentidentifier/><language/><type/><title>QGIS Nx</title><abstract/><links/><author>QGIS Nx</author><creation/></projectMetadata><Annotations/><Layouts/><Bookmarks/><ProjectViewSettings UseProjectScales=\"0\"><Scales/><DefaultViewExtent xmin=\"";
         char ext[512];
-        std::snprintf(ext, sizeof(ext), "%.12f\" ymin=\"%.12f\" xmax=\"%.12f\" ymax=\"%.12f\"><spatialrefsys><authid>EPSG:3857</authid></spatialrefsys></DefaultViewExtent></ProjectViewSettings></qgis>\n",
-            center_mx - half_width, center_my - half_height, center_mx + half_width, center_my + half_height);
+        std::snprintf(ext, sizeof(ext), "%.12f\" ymin=\"%.12f\" xmax=\"%.12f\" ymax=\"%.12f\">%s</DefaultViewExtent></ProjectViewSettings></qgis>\n",
+            xmin, ymin, xmax, ymax, spatial_ref.c_str());
         xml += ext;
         return xml;
     }
@@ -334,6 +368,17 @@ bool ProjectFileService::Load(const std::string &path, ProjectState &state, std:
     const std::string zoom = Attribute(xml.substr(0, xml.find('>') + 1), "qgisNxZoom");
     const std::string crs = Attribute(xml.substr(0, xml.find('>') + 1), "qgisNxCrs");
     if (!crs.empty()) loaded.crs = crs;
+    if (crs.empty()) {
+        const size_t project_crs_start = xml.find("<projectCrs>");
+        const size_t project_crs_end = project_crs_start == std::string::npos
+            ? std::string::npos : xml.find("</projectCrs>", project_crs_start);
+        if (project_crs_end != std::string::npos) {
+            const std::string project_crs = xml.substr(project_crs_start, project_crs_end - project_crs_start);
+            const std::string auth_id = TagText(project_crs, "authid");
+            if (CrsTransform::IsSupported(auth_id)) loaded.crs = auth_id;
+        }
+    }
+    if (!CrsTransform::IsSupported(loaded.crs)) loaded.crs = "EPSG:3857";
     if (!center_x.empty() && !center_y.empty() && !zoom.empty()) {
         loaded.center_x = std::strtod(center_x.c_str(), nullptr);
         loaded.center_y = std::strtod(center_y.c_str(), nullptr);
@@ -347,9 +392,32 @@ bool ProjectFileService::Load(const std::string &path, ProjectState &state, std:
         const double ymin = NumberTag(canvas, "ymin", -EarthHalf);
         const double ymax = NumberTag(canvas, "ymax", EarthHalf);
         const double world_meters = 2.0 * EarthHalf;
-        loaded.center_x = ((xmin + xmax) / 2.0) / world_meters * (256.0 * (1 << BaseZoom));
-        loaded.center_y = -((ymin + ymax) / 2.0) / world_meters * (256.0 * (1 << BaseZoom));
-        const double width = std::max(1.0, xmax - xmin);
+        double mercator_xmin = xmin;
+        double mercator_xmax = xmax;
+        double mercator_ymin = ymin;
+        double mercator_ymax = ymax;
+        if (loaded.crs != "EPSG:3857") {
+            mercator_xmin = mercator_ymin = std::numeric_limits<double>::infinity();
+            mercator_xmax = mercator_ymax = -std::numeric_limits<double>::infinity();
+            for (const Coordinate &corner : std::array<Coordinate, 4>{{
+                    { xmin, ymin }, { xmin, ymax }, { xmax, ymin }, { xmax, ymax } }}) {
+                Coordinate projected{};
+                if (!CrsTransform::Transform(corner, loaded.crs, "EPSG:3857", projected)) continue;
+                mercator_xmin = std::min(mercator_xmin, projected.x);
+                mercator_xmax = std::max(mercator_xmax, projected.x);
+                mercator_ymin = std::min(mercator_ymin, projected.y);
+                mercator_ymax = std::max(mercator_ymax, projected.y);
+            }
+            if (!std::isfinite(mercator_xmin) || !std::isfinite(mercator_xmax) ||
+                !std::isfinite(mercator_ymin) || !std::isfinite(mercator_ymax)) {
+                mercator_xmin = xmin; mercator_xmax = xmax;
+                mercator_ymin = ymin; mercator_ymax = ymax;
+                loaded.crs = "EPSG:3857";
+            }
+        }
+        loaded.center_x = ((mercator_xmin + mercator_xmax) / 2.0) / world_meters * (256.0 * (1 << BaseZoom));
+        loaded.center_y = -((mercator_ymin + mercator_ymax) / 2.0) / world_meters * (256.0 * (1 << BaseZoom));
+        const double width = std::max(1.0, mercator_xmax - mercator_xmin);
         loaded.zoom_percent = static_cast<unsigned int>(std::clamp(std::lround((930.0 * (world_meters / (256.0 * (1 << BaseZoom))) / width) * 100.0), 25L, 204800L));
     }
     if (loaded.zoom_percent == 0) loaded.zoom_percent = 100;

@@ -11,6 +11,7 @@ struct ProjectLayer {
 
 struct ProjectState {
     std::vector<ProjectLayer> layers;
+    // The view center is stored in the canvas' canonical EPSG:3857 base-zoom pixel space.
     double center_x = 0.0;
     double center_y = 0.0;
     unsigned int zoom_percent = 100;

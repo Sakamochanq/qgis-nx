@@ -18,6 +18,7 @@ public:
     void SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers);
     void SetAttribution(const std::string &text);
     void SetCrs(const std::string &auth_id);
+    double GetTileCoverageScale() const;
     void SetTileStatus(const std::string &text);
     void SetTileLoading(const bool loading);
     void UpdateTileLoadingAnimation();
@@ -69,6 +70,7 @@ private:
     s32 height = 0;
     double center_x = 0.0;
     double center_y = 0.0;
+    std::string crs = "EPSG:3857";
     u32 zoom_percent = 100;
     bool visible = true;
     bool info_visible = true;

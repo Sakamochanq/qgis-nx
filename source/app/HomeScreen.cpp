@@ -555,7 +555,8 @@ void HomeScreen::UpdateTileLayer() {
     if (this->xyz_tile_service->Request(next_layer->name, next_layer->url,
                                         this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
                                         this->map_canvas->GetZoomPercent(),
-                                        this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
+                                        this->map_canvas->GetWidth(), this->map_canvas->GetHeight(),
+                                        this->map_canvas->GetTileCoverageScale())) {
         this->requested_xyz_url = next_layer->url;
         this->last_tile_request_ticks = now;
         this->map_canvas->SetTileLoading(true);
