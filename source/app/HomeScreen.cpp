@@ -28,30 +28,39 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(heading);
     this->Add(Rectangle::New(30, 100, 1860, 2, White));
 
-    this->Add(Rectangle::New(0, 102, 430, 876, Sidebar));
-    this->Add(Rectangle::New(430, 102, 1, 876, Divider));
+    this->map_canvas = std::make_unique<MapCanvas>(*this, 30, 102, 1860, 876);
+    this->content_background = Rectangle::New(430, 102, 1460, 876, Panel);
+    this->content_background->SetVisible(false);
+    this->Add(this->content_background);
+
+    this->drawer_background = Rectangle::New(-430, 102, 430, 876, Sidebar);
+    this->Add(this->drawer_background);
+    this->drawer_positioners.push_back([element = this->drawer_background](const s32 offset) { element->SetX(offset); });
 
     for (u32 i = 0; i < TabNames.size(); i++) {
         auto label = TextBlock::New(100, TabY[i], TabNames[i]);
         label->SetColor(i == this->focused_tab ? Highlight : White);
         this->tab_labels[i] = label;
         this->Add(label);
+        this->drawer_positioners.push_back([element = label](const s32 offset) { element->SetX(100 + offset); });
     }
 
     this->focus_bar = Rectangle::New(68, TabY[0] - 12, 5, 58, Highlight);
     this->Add(this->focus_bar);
-    this->Add(Rectangle::New(64, 278, 302, 1, Divider));
-    this->Add(Rectangle::New(64, 565, 302, 1, Divider));
-    this->Add(Rectangle::New(64, 820, 302, 1, Divider));
+    this->drawer_positioners.push_back([element = this->focus_bar](const s32 offset) { element->SetX(68 + offset); });
+    for (const s32 divider_y : { 278, 565, 820 }) {
+        auto divider = Rectangle::New(64, divider_y, 302, 1, Divider);
+        this->Add(divider);
+        this->drawer_positioners.push_back([element = divider](const s32 offset) { element->SetX(64 + offset); });
+    }
 
-    this->Add(Rectangle::New(490, 145, 1400, 810, Panel));
     this->active_number = TextBlock::New(1120, 470, "1");
     this->active_number->SetColor(Highlight);
     this->active_number->SetVisible(false);
     this->Add(this->active_number);
 
-    this->map_canvas = std::make_unique<MapCanvas>(*this, 515, 170, 930, 760);
-    this->layer_control = std::make_unique<LayerControl>(*this, 1470, 170, 390, 760);
+    this->layer_control = std::make_unique<LayerControl>(*this, 1480, 442, 390, 518);
+    this->layer_control->SetFocused(true);
     this->layer_control->SetChangedCallback([this]() { this->RefreshLayerStack(); });
     this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
     this->xyz_tile_tab->SetVisible(false);
@@ -59,6 +68,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
         this->AddXyzLayer(name, url);
     });
     this->xyz_tile_service = std::make_unique<XyzTileService>();
+    this->SetDrawerOffset(-430);
 
     const std::array<std::string, 9> help_lines = {
         std::string("QGIS Nx by Sakamochanq - Ver. ") + QGIS_NX_VERSION,
@@ -81,8 +91,54 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     }
 
     this->Add(Rectangle::New(30, 1000, 1860, 2, White));
+    this->controls_hint = TextBlock::New(66, 1026, "Ⓐ 決定　Ⓑ キャンセル　Ⓨ 非表示");
+    this->controls_hint->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+    this->controls_hint->SetColor(pu::ui::Color{ 155, 158, 163, 255 });
+    this->Add(this->controls_hint);
 
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
+        if (down & HidNpadButton_Plus) {
+            if (this->drawer_open) {
+                this->CloseDrawer();
+            } else {
+                this->OpenDrawer();
+            }
+            return;
+        }
+        if (this->active_tab == 0 && (down & HidNpadButton_Y)) {
+            this->map_info_visible = !this->map_info_visible;
+            this->map_canvas->SetInfoVisible(this->map_info_visible);
+            this->layer_control->SetVisible(this->map_info_visible);
+            this->layer_control->SetFocused(this->map_info_visible && !this->drawer_open);
+            this->controls_hint->SetText(this->map_info_visible
+                ? "Ⓐ 決定　Ⓑ キャンセル　Ⓨ 非表示"
+                : "Ⓐ 決定　Ⓑ キャンセル　Ⓨ 表示");
+            if (!this->map_info_visible) {
+                this->layer_control_focused = false;
+                if (this->drawer_open && this->content_focused) {
+                    this->content_focused = false;
+                    this->UpdateTabVisuals();
+                }
+            }
+            return;
+        }
+        if (!this->drawer_open) {
+            if (this->active_tab == 0 && this->map_info_visible &&
+                ((down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_A)) || !touch.IsEmpty())) {
+                this->layer_control->HandleInput(down, touch, [this](const std::string &title, const std::string &content,
+                        const std::vector<std::string> &options, const bool cancel) {
+                    return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
+                });
+            }
+            this->map_canvas->HandleControllerInput(down, held);
+            return;
+        }
+        if (down & HidNpadButton_B) {
+            this->CloseDrawer();
+            return;
+        }
+        if (this->drawer_animating) return;
+
         const bool was_content_focused = this->content_focused;
         if (!was_content_focused) {
             if (down & HidNpadButton_Right) {
@@ -94,7 +150,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
             if (down & HidNpadButton_A) this->ActivateTab(this->focused_tab);
         }
         for (u32 i = 0; i < TabY.size(); i++) {
-            if (touch.HitsRegion(64, TabY[i] - 20, 302, 72)) {
+            if (touch.HitsRegion(64 + this->drawer_offset, TabY[i] - 20, 302, 72)) {
                 this->focused_tab = i;
                 this->content_focused = false;
                 this->ActivateTab(i);
@@ -110,7 +166,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                 } else if (!this->layer_control_focused && (down & HidNpadButton_Right)) {
                     this->layer_control_focused = true;
                     this->layer_control->SetFocused(true);
-                } else if (this->layer_control_focused) {
+                } else if (this->layer_control_focused && this->map_info_visible) {
                     this->layer_control->HandleInput(down, touch, [this](const std::string &title, const std::string &content,
                             const std::vector<std::string> &options, const bool cancel) {
                         return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
@@ -121,7 +177,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                 } else {
                     this->map_canvas->HandleControllerInput(down, held);
                 }
-            } else if (this->active_tab == this->focused_tab && !touch.IsEmpty()) {
+            } else if (this->active_tab == this->focused_tab && this->map_info_visible && !touch.IsEmpty()) {
                 this->layer_control->HandleInput(0, touch, [this](const std::string &title, const std::string &content,
                         const std::vector<std::string> &options, const bool cancel) {
                     return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
@@ -142,6 +198,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
         }
     });
     this->AddRenderCallback([this]() {
+        this->UpdateDrawerAnimation();
         this->UpdateTileLayer();
     });
 }
@@ -168,17 +225,75 @@ void HomeScreen::ActivateTab(const u32 index) {
     const bool is_help_tab = index == TabNames.size() - 2;
     const bool is_map_tab = index == 0;
     const bool is_xyz_tab = index == 2;
+    const bool show_contents = this->drawer_open && !this->drawer_animating;
+    this->layer_control->SetFocused(is_map_tab && this->map_info_visible && !this->drawer_open);
+    this->content_background->SetVisible(show_contents && !is_map_tab);
     for (u32 i = 0; i < this->help_text.size(); i++) {
-        this->help_text[i]->SetVisible(is_help_tab);
+        this->help_text[i]->SetVisible(show_contents && is_help_tab);
     }
-    this->map_canvas->SetVisible(is_map_tab);
-    this->layer_control->SetVisible(is_map_tab);
-    this->xyz_tile_tab->SetVisible(is_xyz_tab);
-    this->active_number->SetVisible(!is_map_tab && !is_help_tab && !is_xyz_tab);
+    this->map_canvas->SetVisible(true);
+    this->layer_control->SetVisible(is_map_tab && this->map_info_visible);
+    this->xyz_tile_tab->SetVisible(show_contents && is_xyz_tab);
+    this->active_number->SetVisible(show_contents && !is_map_tab && !is_help_tab && !is_xyz_tab);
     if (!is_map_tab && !is_help_tab && !is_xyz_tab) {
         this->active_number->SetText(std::to_string(index + 1));
     }
     this->UpdateTabVisuals();
+}
+
+void HomeScreen::OpenDrawer() {
+    if (this->drawer_open && !this->drawer_animating) return;
+    this->drawer_open = true;
+    this->drawer_animating = true;
+    this->drawer_start_offset = this->drawer_offset;
+    this->drawer_animation_started = armGetSystemTick();
+    this->layer_control->SetFocused(false);
+    this->xyz_tile_tab->SetVisible(false);
+    this->content_background->SetVisible(false);
+    for (auto &line : this->help_text) line->SetVisible(false);
+    for (auto &label : this->tab_labels) label->SetVisible(true);
+    this->drawer_background->SetVisible(true);
+    this->content_focused = false;
+    this->UpdateTabVisuals();
+}
+
+void HomeScreen::CloseDrawer() {
+    if (!this->drawer_open && !this->drawer_animating) return;
+    if (this->active_tab != 0) this->ActivateTab(0);
+    this->drawer_open = false;
+    this->drawer_animating = true;
+    this->drawer_start_offset = this->drawer_offset;
+    this->drawer_animation_started = armGetSystemTick();
+    this->layer_control->SetFocused(this->active_tab == 0 && this->map_info_visible);
+    this->content_background->SetVisible(false);
+    this->xyz_tile_tab->SetVisible(false);
+    for (auto &line : this->help_text) line->SetVisible(false);
+    this->content_focused = false;
+    this->UpdateTabVisuals();
+}
+
+void HomeScreen::UpdateDrawerAnimation() {
+    if (!this->drawer_animating) return;
+    constexpr u64 DurationNanoseconds = 220'000'000ULL;
+    const u64 elapsed = armTicksToNs(armGetSystemTick() - this->drawer_animation_started);
+    const u64 clamped = std::min(elapsed, DurationNanoseconds);
+    const s32 target = this->drawer_open ? 0 : -430;
+    const s32 distance = target - this->drawer_start_offset;
+    const double progress = static_cast<double>(clamped) / DurationNanoseconds;
+    const double eased = progress * progress * (3.0 - 2.0 * progress);
+    this->SetDrawerOffset(this->drawer_start_offset + static_cast<s32>(std::lround(distance * eased)));
+    if (clamped < DurationNanoseconds) return;
+
+    this->SetDrawerOffset(target);
+    this->drawer_animating = false;
+    this->drawer_background->SetVisible(this->drawer_open);
+    if (this->drawer_open) this->ActivateTab(this->active_tab);
+    else this->UpdateTabVisuals();
+}
+
+void HomeScreen::SetDrawerOffset(const s32 offset) {
+    this->drawer_offset = offset;
+    for (const auto &positioner : this->drawer_positioners) positioner(offset);
 }
 
 void HomeScreen::SetExitCallback(std::function<void()> callback) {
@@ -236,7 +351,7 @@ void HomeScreen::UpdateTileLayer() {
     if (this->xyz_tile_service->Poll(batch, error)) {
         this->map_canvas->SetTileLoading(false);
         if (!batch.tiles.empty()) {
-            this->map_canvas->SetTileBatch(batch);
+            this->map_canvas->SetTileBatch(std::move(batch));
             if (!error.empty()) this->map_canvas->SetTileStatus("一部のタイルを取得できませんでした");
         } else if (!error.empty()) {
             this->map_canvas->SetTileStatus("タイルを取得できませんでした");
@@ -251,6 +366,10 @@ void HomeScreen::UpdateTileLayer() {
     }
 
     if (this->xyz_tile_service->IsBusy()) {
+        this->map_canvas->SetTileLoading(true);
+        return;
+    }
+    if (this->map_canvas->HasPendingTiles()) {
         this->map_canvas->SetTileLoading(true);
         return;
     }
