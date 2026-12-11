@@ -91,10 +91,10 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     }
 
     this->Add(Rectangle::New(30, 1000, 1860, 2, White));
-    auto controls_hint = TextBlock::New(66, 1026, "Ⓐ 決定　Ⓑ キャンセル");
-    controls_hint->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
-    controls_hint->SetColor(pu::ui::Color{ 155, 158, 163, 255 });
-    this->Add(controls_hint);
+    this->controls_hint = TextBlock::New(66, 1026, "Ⓐ 決定　Ⓑ キャンセル　Ⓨ 非表示");
+    this->controls_hint->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+    this->controls_hint->SetColor(pu::ui::Color{ 155, 158, 163, 255 });
+    this->Add(this->controls_hint);
 
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
         if (down & HidNpadButton_Plus) {
@@ -105,8 +105,25 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
             }
             return;
         }
+        if (this->active_tab == 0 && (down & HidNpadButton_Y)) {
+            this->map_info_visible = !this->map_info_visible;
+            this->map_canvas->SetInfoVisible(this->map_info_visible);
+            this->layer_control->SetVisible(this->map_info_visible);
+            this->layer_control->SetFocused(this->map_info_visible && !this->drawer_open);
+            this->controls_hint->SetText(this->map_info_visible
+                ? "Ⓐ 決定　Ⓑ キャンセル　Ⓨ 非表示"
+                : "Ⓐ 決定　Ⓑ キャンセル　Ⓨ 表示");
+            if (!this->map_info_visible) {
+                this->layer_control_focused = false;
+                if (this->drawer_open && this->content_focused) {
+                    this->content_focused = false;
+                    this->UpdateTabVisuals();
+                }
+            }
+            return;
+        }
         if (!this->drawer_open) {
-            if (this->active_tab == 0 &&
+            if (this->active_tab == 0 && this->map_info_visible &&
                 ((down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_A)) || !touch.IsEmpty())) {
                 this->layer_control->HandleInput(down, touch, [this](const std::string &title, const std::string &content,
                         const std::vector<std::string> &options, const bool cancel) {
@@ -149,7 +166,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                 } else if (!this->layer_control_focused && (down & HidNpadButton_Right)) {
                     this->layer_control_focused = true;
                     this->layer_control->SetFocused(true);
-                } else if (this->layer_control_focused) {
+                } else if (this->layer_control_focused && this->map_info_visible) {
                     this->layer_control->HandleInput(down, touch, [this](const std::string &title, const std::string &content,
                             const std::vector<std::string> &options, const bool cancel) {
                         return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
@@ -160,7 +177,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                 } else {
                     this->map_canvas->HandleControllerInput(down, held);
                 }
-            } else if (this->active_tab == this->focused_tab && !touch.IsEmpty()) {
+            } else if (this->active_tab == this->focused_tab && this->map_info_visible && !touch.IsEmpty()) {
                 this->layer_control->HandleInput(0, touch, [this](const std::string &title, const std::string &content,
                         const std::vector<std::string> &options, const bool cancel) {
                     return this->dialog_callback ? this->dialog_callback(title, content, options, cancel) : -1;
@@ -209,13 +226,13 @@ void HomeScreen::ActivateTab(const u32 index) {
     const bool is_map_tab = index == 0;
     const bool is_xyz_tab = index == 2;
     const bool show_contents = this->drawer_open && !this->drawer_animating;
-    this->layer_control->SetFocused(is_map_tab && !this->drawer_open);
+    this->layer_control->SetFocused(is_map_tab && this->map_info_visible && !this->drawer_open);
     this->content_background->SetVisible(show_contents && !is_map_tab);
     for (u32 i = 0; i < this->help_text.size(); i++) {
         this->help_text[i]->SetVisible(show_contents && is_help_tab);
     }
     this->map_canvas->SetVisible(true);
-    this->layer_control->SetVisible(is_map_tab);
+    this->layer_control->SetVisible(is_map_tab && this->map_info_visible);
     this->xyz_tile_tab->SetVisible(show_contents && is_xyz_tab);
     this->active_number->SetVisible(show_contents && !is_map_tab && !is_help_tab && !is_xyz_tab);
     if (!is_map_tab && !is_help_tab && !is_xyz_tab) {
@@ -247,7 +264,7 @@ void HomeScreen::CloseDrawer() {
     this->drawer_animating = true;
     this->drawer_start_offset = this->drawer_offset;
     this->drawer_animation_started = armGetSystemTick();
-    this->layer_control->SetFocused(this->active_tab == 0);
+    this->layer_control->SetFocused(this->active_tab == 0 && this->map_info_visible);
     this->content_background->SetVisible(false);
     this->xyz_tile_tab->SetVisible(false);
     for (auto &line : this->help_text) line->SetVisible(false);

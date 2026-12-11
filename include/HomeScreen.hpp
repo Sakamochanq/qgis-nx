@@ -38,6 +38,7 @@ private:
     bool layer_control_focused = false;
     bool drawer_open = false;
     bool drawer_animating = false;
+    bool map_info_visible = true;
     s32 drawer_offset = -430;
     s32 drawer_start_offset = -430;
     u64 drawer_animation_started = 0;
@@ -51,6 +52,7 @@ private:
     pu::ui::elm::Rectangle::Ref drawer_background;
     pu::ui::elm::Rectangle::Ref content_background;
     pu::ui::elm::TextBlock::Ref active_number;
+    pu::ui::elm::TextBlock::Ref controls_hint;
     std::vector<std::function<void(s32)>> drawer_positioners;
     std::function<void()> exit_callback;
     std::unique_ptr<MapCanvas> map_canvas;

@@ -12,6 +12,7 @@ public:
     MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32 width, const s32 height);
     ~MapCanvas();
     void SetVisible(const bool visible);
+    void SetInfoVisible(const bool visible);
     void HandleControllerInput(const u64 buttons_down, const u64 buttons_held);
     void SetTileBatch(DownloadedTileBatch batch);
     void SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers);
@@ -68,6 +69,7 @@ private:
     double center_y = 0.0;
     u32 zoom_percent = 100;
     bool visible = true;
+    bool info_visible = true;
     bool tile_loading = false;
     bool render_dirty = false;
 };

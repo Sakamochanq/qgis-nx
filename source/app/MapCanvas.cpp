@@ -355,6 +355,12 @@ void MapCanvas::SetVisible(const bool visible) {
     for (const auto &element : this->elements) {
         element->SetVisible(visible);
     }
+    this->view_status->SetVisible(visible && this->info_visible);
     this->loading_track->SetVisible(visible && this->tile_loading);
     this->loading_bar->SetVisible(visible && this->tile_loading);
+}
+
+void MapCanvas::SetInfoVisible(const bool visible) {
+    this->info_visible = visible;
+    this->view_status->SetVisible(this->visible && this->info_visible);
 }
