@@ -35,7 +35,8 @@ public:
 
     bool Request(const std::string &layer_name, const std::string &url_template,
                  const double center_x, const double center_y,
-                 const u32 zoom_percent, const s32 width, const s32 height);
+                 const u32 zoom_percent, const s32 width, const s32 height,
+                 const double coverage_scale = 1.0);
     bool Poll(DownloadedTileBatch &batch, std::string &error);
     bool IsBusy() const;
 

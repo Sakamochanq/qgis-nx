@@ -17,6 +17,11 @@ namespace {
         "地図", "レイヤの追加", "XYZタイル", "座標参照系", "設定", "ヘルプ情報", "終了"
     };
     constexpr std::array<s32, 7> TabY = { 205, 315, 405, 495, 615, 715, 860 };
+    constexpr std::array<const char *, 4> CrsNames = {
+        "EPSG:4326  WGS 84", "EPSG:6668  JGD2011",
+        "EPSG:6675  JGD2011 / Japan Plane Rectangular CS VII",
+        "EPSG:6676  JGD2011 / Japan Plane Rectangular CS VIII"
+    };
 }
 
 HomeScreen::HomeScreen() : pu::ui::Layout() {
@@ -29,6 +34,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(Rectangle::New(30, 100, 1860, 2, White));
 
     this->map_canvas = std::make_unique<MapCanvas>(*this, 30, 102, 1860, 876);
+    this->map_canvas->SetCrs("EPSG:4326");
     this->content_background = Rectangle::New(430, 102, 1460, 876, Panel);
     this->content_background->SetVisible(false);
     this->Add(this->content_background);
@@ -68,6 +74,68 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
         this->AddXyzLayer(name, url);
     });
     this->xyz_tile_service = std::make_unique<XyzTileService>();
+    constexpr pu::ui::Color CrsPanel = { 47, 50, 54, 255 };
+    constexpr pu::ui::Color CrsPanelDark = { 37, 39, 42, 255 };
+    constexpr pu::ui::Color CrsMuted = { 155, 158, 163, 255 };
+    this->crs_left_panel = Rectangle::New(515, 170, 560, 760, CrsPanel);
+    this->crs_right_panel = Rectangle::New(1110, 170, 750, 760, CrsPanel);
+    this->crs_left_divider = Rectangle::New(535, 246, 520, 1, Divider);
+    this->crs_right_divider = Rectangle::New(1130, 246, 710, 1, Divider);
+    for (const auto &element : { std::static_pointer_cast<pu::ui::elm::Element>(this->crs_left_panel),
+                                 std::static_pointer_cast<pu::ui::elm::Element>(this->crs_right_panel),
+                                 std::static_pointer_cast<pu::ui::elm::Element>(this->crs_left_divider),
+                                 std::static_pointer_cast<pu::ui::elm::Element>(this->crs_right_divider) }) {
+        element->SetVisible(false);
+        this->Add(element);
+    }
+    this->crs_title = TextBlock::New(543, 196, "座標参照系");
+    this->crs_title->SetColor(White);
+    this->crs_title->SetVisible(false);
+    this->Add(this->crs_title);
+    for (u32 i = 0; i < CrsNames.size(); i++) {
+        const s32 row_y = 260 + static_cast<s32>(i) * 68;
+        this->crs_row_backgrounds[i] = Rectangle::New(535, row_y, 520, 60, CrsPanelDark);
+        this->crs_row_markers[i] = Rectangle::New(535, row_y, 5, 60, Highlight);
+        this->crs_row_names[i] = TextBlock::New(557, row_y + 17, CrsNames[i]);
+        this->crs_row_names[i]->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+        this->crs_row_names[i]->SetClampWidth(480);
+        this->crs_row_names[i]->SetColor(White);
+        for (const auto &element : { std::static_pointer_cast<pu::ui::elm::Element>(this->crs_row_backgrounds[i]),
+                                     std::static_pointer_cast<pu::ui::elm::Element>(this->crs_row_markers[i]),
+                                     std::static_pointer_cast<pu::ui::elm::Element>(this->crs_row_names[i]) }) {
+            element->SetVisible(false);
+            this->Add(element);
+        }
+    }
+    this->crs_properties_title = TextBlock::New(1138, 196, "プロパティ");
+    this->crs_properties_title->SetColor(White);
+    this->crs_properties_title->SetVisible(false);
+    this->Add(this->crs_properties_title);
+    this->crs_datum_title = TextBlock::New(1138, 282, "WGS 84 (G1674)");
+    this->crs_datum_title->SetColor(Highlight);
+    this->crs_datum_title->SetVisible(false);
+    this->Add(this->crs_datum_title);
+    const std::array<const char *, 5> initial_properties = {
+        "WGS 84 (G1674)", "地理的（経緯度を座標に使用）", "動的（プレート固定でないデータに依拠）",
+        "天体: Earth", "変換法: Lat/long (Geodetic alias)"
+    };
+    for (u32 i = 0; i < initial_properties.size(); i++) {
+        auto line = TextBlock::New(1138, 365 + static_cast<s32>(i) * 68, initial_properties[i]);
+        line->SetColor(i == 0 ? CrsMuted : White);
+        line->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+        line->SetClampWidth(680);
+        line->SetVisible(false);
+        this->crs_properties[i] = line;
+        this->Add(line);
+    }
+    this->crs_apply_box = Rectangle::New(539, 830, 512, 76, Highlight);
+    this->crs_apply_box->SetVisible(false);
+    this->Add(this->crs_apply_box);
+    this->crs_apply_text = TextBlock::New(0, 0, "適用");
+    this->crs_apply_text->SetColor(pu::ui::Color{ 37, 39, 42, 255 });
+    this->crs_apply_text->SetVisible(false);
+    this->Add(this->crs_apply_text);
+    this->UpdateCrsPanel();
     this->SetDrawerOffset(-430);
 
     const std::array<std::string, 9> help_lines = {
@@ -195,6 +263,43 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
                     this->xyz_tile_tab->HandleInput(0, held, touch);
                 }
             }
+        } else if (this->active_tab == 3 && this->active_tab == this->focused_tab) {
+            if (!was_content_focused && !touch.IsEmpty()) this->content_focused = true;
+            if (this->content_focused || !touch.IsEmpty()) {
+                const bool apply_touched = touch.HitsRegion(539, 830, 512, 76);
+                if (this->crs_focus == 0) {
+                    if ((down & HidNpadButton_Up) && this->crs_cursor > 0) this->crs_cursor--;
+                    if (down & HidNpadButton_Down) {
+                        if (this->crs_cursor + 1 < CrsNames.size()) this->crs_cursor++;
+                        else this->crs_focus = 1;
+                    }
+                    if (down & HidNpadButton_A) {
+                        this->selected_crs = this->crs_cursor;
+                        this->crs_selection_confirmed = true;
+                        this->crs_focus = 0;
+                    }
+                } else if (down & HidNpadButton_Up) {
+                    this->crs_focus = 0;
+                }
+                for (u32 i = 0; i < CrsNames.size(); i++) {
+                    if (touch.HitsRegion(535, 260 + static_cast<s32>(i) * 68, 520, 60)) {
+                        this->crs_cursor = i;
+                        this->selected_crs = i;
+                        this->crs_selection_confirmed = true;
+                        this->crs_focus = 0;
+                    }
+                }
+                if (apply_touched) this->crs_focus = 1;
+                if (this->crs_focus == 1 && this->crs_selection_confirmed && this->applied_crs != this->selected_crs &&
+                    ((down & HidNpadButton_A) || apply_touched)) {
+                    this->applied_crs = this->selected_crs;
+                    this->crs_cursor = this->selected_crs;
+                    this->crs_selection_confirmed = true;
+                    const std::string selected = CrsNames[this->applied_crs];
+                    this->map_canvas->SetCrs(selected.substr(0, selected.find("  ")));
+                }
+                this->UpdateCrsPanel();
+            }
         }
     });
     this->AddRenderCallback([this]() {
@@ -225,6 +330,8 @@ void HomeScreen::ActivateTab(const u32 index) {
     const bool is_help_tab = index == TabNames.size() - 2;
     const bool is_map_tab = index == 0;
     const bool is_xyz_tab = index == 2;
+    const bool is_crs_tab = index == 3;
+    this->crs_focus = 0;
     const bool show_contents = this->drawer_open && !this->drawer_animating;
     this->layer_control->SetFocused(is_map_tab && this->map_info_visible && !this->drawer_open);
     this->content_background->SetVisible(show_contents && !is_map_tab);
@@ -234,8 +341,23 @@ void HomeScreen::ActivateTab(const u32 index) {
     this->map_canvas->SetVisible(true);
     this->layer_control->SetVisible(is_map_tab && this->map_info_visible);
     this->xyz_tile_tab->SetVisible(show_contents && is_xyz_tab);
-    this->active_number->SetVisible(show_contents && !is_map_tab && !is_help_tab && !is_xyz_tab);
-    if (!is_map_tab && !is_help_tab && !is_xyz_tab) {
+    this->crs_left_panel->SetVisible(show_contents && is_crs_tab);
+    this->crs_right_panel->SetVisible(show_contents && is_crs_tab);
+    this->crs_left_divider->SetVisible(show_contents && is_crs_tab);
+    this->crs_right_divider->SetVisible(show_contents && is_crs_tab);
+    this->crs_title->SetVisible(show_contents && is_crs_tab);
+    for (u32 i = 0; i < this->crs_row_backgrounds.size(); i++) {
+        this->crs_row_backgrounds[i]->SetVisible(show_contents && is_crs_tab);
+        this->crs_row_markers[i]->SetVisible(show_contents && is_crs_tab && i == this->selected_crs);
+        this->crs_row_names[i]->SetVisible(show_contents && is_crs_tab);
+    }
+    this->crs_properties_title->SetVisible(show_contents && is_crs_tab);
+    this->crs_datum_title->SetVisible(show_contents && is_crs_tab);
+    for (auto &line : this->crs_properties) line->SetVisible(show_contents && is_crs_tab);
+    this->crs_apply_box->SetVisible(show_contents && is_crs_tab);
+    this->crs_apply_text->SetVisible(show_contents && is_crs_tab);
+    this->active_number->SetVisible(show_contents && !is_map_tab && !is_help_tab && !is_xyz_tab && !is_crs_tab);
+    if (!is_map_tab && !is_help_tab && !is_xyz_tab && !is_crs_tab) {
         this->active_number->SetText(std::to_string(index + 1));
     }
     this->UpdateTabVisuals();
@@ -249,6 +371,19 @@ void HomeScreen::OpenDrawer() {
     this->drawer_animation_started = armGetSystemTick();
     this->layer_control->SetFocused(false);
     this->xyz_tile_tab->SetVisible(false);
+    this->crs_title->SetVisible(false);
+    this->crs_left_panel->SetVisible(false);
+    this->crs_right_panel->SetVisible(false);
+    this->crs_left_divider->SetVisible(false);
+    this->crs_right_divider->SetVisible(false);
+    for (auto &row : this->crs_row_backgrounds) row->SetVisible(false);
+    for (auto &marker : this->crs_row_markers) marker->SetVisible(false);
+    for (auto &name : this->crs_row_names) name->SetVisible(false);
+    this->crs_properties_title->SetVisible(false);
+    this->crs_datum_title->SetVisible(false);
+    for (auto &line : this->crs_properties) line->SetVisible(false);
+    this->crs_apply_box->SetVisible(false);
+    this->crs_apply_text->SetVisible(false);
     this->content_background->SetVisible(false);
     for (auto &line : this->help_text) line->SetVisible(false);
     for (auto &label : this->tab_labels) label->SetVisible(true);
@@ -267,6 +402,19 @@ void HomeScreen::CloseDrawer() {
     this->layer_control->SetFocused(this->active_tab == 0 && this->map_info_visible);
     this->content_background->SetVisible(false);
     this->xyz_tile_tab->SetVisible(false);
+    this->crs_title->SetVisible(false);
+    this->crs_left_panel->SetVisible(false);
+    this->crs_right_panel->SetVisible(false);
+    this->crs_left_divider->SetVisible(false);
+    this->crs_right_divider->SetVisible(false);
+    for (auto &row : this->crs_row_backgrounds) row->SetVisible(false);
+    for (auto &marker : this->crs_row_markers) marker->SetVisible(false);
+    for (auto &name : this->crs_row_names) name->SetVisible(false);
+    this->crs_properties_title->SetVisible(false);
+    this->crs_datum_title->SetVisible(false);
+    for (auto &line : this->crs_properties) line->SetVisible(false);
+    this->crs_apply_box->SetVisible(false);
+    this->crs_apply_text->SetVisible(false);
     for (auto &line : this->help_text) line->SetVisible(false);
     this->content_focused = false;
     this->UpdateTabVisuals();
@@ -312,6 +460,14 @@ void HomeScreen::LoadProject(const ProjectState &state) {
     }
     this->RefreshLayerStack();
     this->map_canvas->SetViewState(state.center_x, state.center_y, state.zoom_percent);
+    this->map_canvas->SetCrs(state.crs);
+    constexpr std::array<const char *, 4> ids = { "EPSG:4326", "EPSG:6668", "EPSG:6675", "EPSG:6676" };
+    this->selected_crs = this->applied_crs = 0;
+    for (u32 i = 0; i < ids.size(); i++) if (state.crs == ids[i]) this->selected_crs = this->applied_crs = i;
+    this->crs_cursor = this->selected_crs;
+    this->map_canvas->SetCrs(ids[this->applied_crs]);
+    this->crs_selection_confirmed = true;
+    this->UpdateCrsPanel();
     this->map_canvas->SetTileLoading(!state.layers.empty());
 }
 
@@ -323,6 +479,8 @@ ProjectState HomeScreen::CreateProjectState() const {
     state.center_x = this->map_canvas->GetCenterX();
     state.center_y = this->map_canvas->GetCenterY();
     state.zoom_percent = this->map_canvas->GetZoomPercent();
+    constexpr std::array<const char *, 4> ids = { "EPSG:4326", "EPSG:6668", "EPSG:6675", "EPSG:6676" };
+    state.crs = ids[this->applied_crs];
     return state;
 }
 
@@ -399,7 +557,8 @@ void HomeScreen::UpdateTileLayer() {
     if (this->xyz_tile_service->Request(next_layer->name, next_layer->url,
                                         this->map_canvas->GetCenterX(), this->map_canvas->GetCenterY(),
                                         this->map_canvas->GetZoomPercent(),
-                                        this->map_canvas->GetWidth(), this->map_canvas->GetHeight())) {
+                                        this->map_canvas->GetWidth(), this->map_canvas->GetHeight(),
+                                        this->map_canvas->GetTileCoverageScale())) {
         this->requested_xyz_url = next_layer->url;
         this->last_tile_request_ticks = now;
         this->map_canvas->SetTileLoading(true);
@@ -412,4 +571,69 @@ void HomeScreen::UpdateTabVisuals() {
     }
     this->focus_bar->SetY(TabY[this->focused_tab] - 12);
     this->focus_bar->SetVisible(!this->content_focused);
+}
+
+void HomeScreen::UpdateCrsPanel() {
+    constexpr std::array<const char *, 4> CrsIds = {
+        "EPSG:4326", "EPSG:6668", "EPSG:6675", "EPSG:6676"
+    };
+    constexpr std::array<const char *, 4> DatumNames = {
+        "WGS 84", "JGD2011", "JGD2011", "JGD2011"
+    };
+    constexpr std::array<const char *, 4> CoordTypes = {
+        "地理的（経緯度を座標に使用）", "地理的（経緯度を座標に使用）",
+        "投影座標（メートル）", "投影座標（メートル）"
+    };
+    constexpr std::array<const char *, 4> DynamicInfo = {
+        "動的（プレート固定でないデータに依拠）", "静的（JGD2011）",
+        "静的（JGD2011）", "静的（JGD2011）"
+    };
+    constexpr std::array<const char *, 4> Methods = {
+        "変換法: Lat/long (Geodetic alias)", "変換法: Lat/long (Geodetic alias)",
+        "変換法: Transverse Mercator", "変換法: Transverse Mercator"
+    };
+    const u32 i = this->selected_crs;
+    this->crs_properties_title->SetText("プロパティ");
+    this->crs_datum_title->SetText(DatumNames[i]);
+    const std::array<std::string, 5> lines = {
+        CrsIds[i], CoordTypes[i], DynamicInfo[i], "天体: Earth", Methods[i]
+    };
+    for (u32 row = 0; row < lines.size(); row++) {
+        this->crs_properties[row]->SetText(lines[row]);
+        this->crs_properties[row]->SetY(365 + static_cast<s32>(row) * 68);
+    }
+    for (u32 row = 0; row < this->crs_row_names.size(); row++) {
+        const bool selected = row == i;
+        this->crs_row_names[row]->SetColor(selected && (this->crs_selection_confirmed || row == this->applied_crs)
+            ? Highlight : White);
+        this->crs_row_backgrounds[row]->SetColor(row == this->crs_cursor && this->crs_focus == 0 ?
+            pu::ui::Color{ 57, 64, 67, 255 } : pu::ui::Color{ 37, 39, 42, 255 });
+        this->crs_row_markers[row]->SetVisible(this->drawer_open && !this->drawer_animating &&
+            this->active_tab == 3 && selected && (this->crs_selection_confirmed || i == this->applied_crs));
+    }
+    const bool enabled = this->crs_selection_confirmed && this->applied_crs != i;
+    this->crs_apply_box->SetColor(!enabled ? pu::ui::Color{ 74, 76, 79, 255 } :
+        (this->crs_focus == 1 ? White : Highlight));
+    this->crs_apply_text->SetText(enabled ? "適用" : "適用済み");
+    this->crs_apply_text->SetColor(enabled ? pu::ui::Color{ 37, 39, 42, 255 } :
+                                              pu::ui::Color{ 155, 158, 163, 255 });
+    this->crs_apply_text->SetX(539 + (512 - this->crs_apply_text->GetWidth()) / 2);
+    this->crs_apply_text->SetY(830 + (76 - this->crs_apply_text->GetHeight()) / 2);
+    const bool visible = this->drawer_open && !this->drawer_animating && this->active_tab == 3;
+    this->crs_left_panel->SetVisible(visible);
+    this->crs_right_panel->SetVisible(visible);
+    this->crs_left_divider->SetVisible(visible);
+    this->crs_right_divider->SetVisible(visible);
+    this->crs_title->SetVisible(visible);
+    for (u32 row = 0; row < this->crs_row_backgrounds.size(); row++) {
+        this->crs_row_backgrounds[row]->SetVisible(visible);
+        this->crs_row_markers[row]->SetVisible(visible && row == i &&
+            (this->crs_selection_confirmed || i == this->applied_crs));
+        this->crs_row_names[row]->SetVisible(visible);
+    }
+    this->crs_properties_title->SetVisible(visible);
+    this->crs_datum_title->SetVisible(visible);
+    for (auto &line : this->crs_properties) line->SetVisible(visible);
+    this->crs_apply_box->SetVisible(visible);
+    this->crs_apply_text->SetVisible(visible);
 }

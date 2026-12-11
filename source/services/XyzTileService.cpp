@@ -139,7 +139,8 @@ XyzTileService::~XyzTileService() {
 
 bool XyzTileService::Request(const std::string &layer_name, const std::string &url_template,
                              const double center_x, const double center_y,
-                             const u32 zoom_percent, const s32 width, const s32 height) {
+                             const u32 zoom_percent, const s32 width, const s32 height,
+                             const double coverage_scale) {
     std::lock_guard<std::mutex> lock(this->mutex);
     if (this->busy || url_template.empty() || width <= 0 || height <= 0) return false;
     if (this->worker.joinable()) this->worker.join();
@@ -169,18 +170,20 @@ bool XyzTileService::Request(const std::string &layer_name, const std::string &u
     const double tile_size = TilePixels * scale;
     const double world_size = TilePixels * std::pow(2.0, continuous_zoom);
     const double pan_scale = std::pow(2.0, continuous_zoom - MapTileBaseZoom);
-    const double left = world_size / 2.0 + center_x * pan_scale - width / 2.0;
-    const double top = world_size / 2.0 + center_y * pan_scale - height / 2.0;
+    const double request_width = width * std::clamp(coverage_scale, 1.0, 3.0);
+    const double request_height = height * std::clamp(coverage_scale, 1.0, 3.0);
+    const double left = world_size / 2.0 + center_x * pan_scale - request_width / 2.0;
+    const double top = world_size / 2.0 + center_y * pan_scale - request_height / 2.0;
     const s32 first_x = static_cast<s32>(std::floor(left / tile_size));
     const s32 first_y = static_cast<s32>(std::floor(top / tile_size));
-    const s32 last_x = static_cast<s32>(std::floor((left + width - 1) / tile_size));
-    const s32 last_y = static_cast<s32>(std::floor((top + height - 1) / tile_size));
+    const s32 last_x = static_cast<s32>(std::floor((left + request_width - 1) / tile_size));
+    const s32 last_y = static_cast<s32>(std::floor((top + request_height - 1) / tile_size));
     const s32 tile_count = 1 << zoom;
 
     DownloadedTileBatch batch = { zoom, width, height, left, top, tile_size, url_template, {} };
     std::vector<TileRequest> requests;
-    const double center_tile_x = (left + width / 2.0) / tile_size;
-    const double center_tile_y = (top + height / 2.0) / tile_size;
+    const double center_tile_x = (left + request_width / 2.0) / tile_size;
+    const double center_tile_y = (top + request_height / 2.0) / tile_size;
     for (s32 y = first_y; y <= last_y; y++) {
         if (y < 0 || y >= tile_count) continue;
         for (s32 x = first_x; x <= last_x; x++) {
