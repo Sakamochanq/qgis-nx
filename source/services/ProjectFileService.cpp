@@ -226,7 +226,8 @@ namespace {
 
         std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
         xml += "<qgis version=\"3.40.0-Bratislava\" projectname=\"qgis-nx\" qgisNxCenterX=\"" + std::to_string(state.center_x) +
-               "\" qgisNxCenterY=\"" + std::to_string(state.center_y) + "\" qgisNxZoom=\"" + std::to_string(state.zoom_percent) + "\">\n";
+               "\" qgisNxCenterY=\"" + std::to_string(state.center_y) + "\" qgisNxZoom=\"" + std::to_string(state.zoom_percent) +
+               "\" qgisNxCrs=\"" + XmlEscape(state.crs) + "\">\n";
         xml += "<homePath path=\"\"/><title>QGIS Nx</title>\n";
         xml += "<projectCrs><spatialrefsys><wkt>PROJCRS[&quot;WGS 84 / Pseudo-Mercator&quot;]</wkt><proj4>+proj=merc +a=6378137 +b=6378137 +units=m +no_defs</proj4><srsid>3857</srsid><srid>3857</srid><authid>EPSG:3857</authid><description>WGS 84 / Pseudo-Mercator</description><projectionacronym>merc</projectionacronym><ellipsoidacronym>WGS84</ellipsoidacronym><geographicflag>false</geographicflag></spatialrefsys></projectCrs>\n";
         xml += "<layer-tree-group checked=\"Qt::Checked\" name=\"\" expanded=\"1\">\n";
@@ -331,6 +332,8 @@ bool ProjectFileService::Load(const std::string &path, ProjectState &state, std:
     const std::string center_x = Attribute(xml.substr(0, xml.find('>') + 1), "qgisNxCenterX");
     const std::string center_y = Attribute(xml.substr(0, xml.find('>') + 1), "qgisNxCenterY");
     const std::string zoom = Attribute(xml.substr(0, xml.find('>') + 1), "qgisNxZoom");
+    const std::string crs = Attribute(xml.substr(0, xml.find('>') + 1), "qgisNxCrs");
+    if (!crs.empty()) loaded.crs = crs;
     if (!center_x.empty() && !center_y.empty() && !zoom.empty()) {
         loaded.center_x = std::strtod(center_x.c_str(), nullptr);
         loaded.center_y = std::strtod(center_y.c_str(), nullptr);

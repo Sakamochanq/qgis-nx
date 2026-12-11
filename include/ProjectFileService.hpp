@@ -14,6 +14,7 @@ struct ProjectState {
     double center_x = 0.0;
     double center_y = 0.0;
     unsigned int zoom_percent = 100;
+    std::string crs = "EPSG:3857";
 };
 
 class ProjectFileService {

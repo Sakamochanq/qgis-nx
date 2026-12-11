@@ -17,6 +17,7 @@ public:
     void SetTileBatch(DownloadedTileBatch batch);
     void SetLayerStack(const std::vector<std::pair<std::string, bool>> &layers);
     void SetAttribution(const std::string &text);
+    void SetCrs(const std::string &auth_id);
     void SetTileStatus(const std::string &text);
     void SetTileLoading(const bool loading);
     void UpdateTileLoadingAnimation();
@@ -49,6 +50,7 @@ private:
     std::vector<pu::ui::elm::Element::Ref> elements;
     pu::ui::elm::TextBlock::Ref view_status;
     pu::ui::elm::TextBlock::Ref attribution;
+    pu::ui::elm::TextBlock::Ref crs_status;
     pu::ui::elm::TextBlock::Ref tile_status;
     pu::ui::elm::Rectangle::Ref loading_track;
     pu::ui::elm::Rectangle::Ref loading_bar;

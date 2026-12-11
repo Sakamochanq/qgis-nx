@@ -88,6 +88,9 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->attribution->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->attribution->SetColor(StatusText);
     this->attribution->SetClampWidth(536);
+    this->crs_status = pu::ui::elm::TextBlock::New(x + width - 200, y + height + 48, "EPSG: 3857");
+    this->crs_status->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+    this->crs_status->SetColor(pu::ui::Color{ 255, 255, 255, 255 });
     this->tile_status = pu::ui::elm::TextBlock::New(x + 24, y + 47, "");
     this->tile_status->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     this->tile_status->SetColor(StatusText);
@@ -97,7 +100,7 @@ MapCanvas::MapCanvas(pu::ui::Layout &layout, const s32 x, const s32 y, const s32
     this->loading_bar->SetVisible(false);
     this->elements = { border, canvas, this->tile_layer, reticle_horizontal, reticle_vertical,
                        this->view_status, this->tile_status, this->loading_track, this->loading_bar,
-                       this->attribution };
+                       this->attribution, this->crs_status };
     for (const auto &element : this->elements) {
         layout.Add(element);
     }
@@ -250,6 +253,10 @@ void MapCanvas::SetAttribution(const std::string &text) {
     char year[16];
     std::snprintf(year, sizeof(year), "%04d", local_time.tm_year + 1900);
     this->attribution->SetText(std::string(year) + " © " + text);
+}
+
+void MapCanvas::SetCrs(const std::string &auth_id) {
+    this->crs_status->SetText(auth_id);
 }
 
 void MapCanvas::SetTileStatus(const std::string &text) {
