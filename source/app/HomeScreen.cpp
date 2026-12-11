@@ -17,11 +17,10 @@ namespace {
         "地図", "レイヤの追加", "XYZタイル", "座標参照系", "設定", "ヘルプ情報", "終了"
     };
     constexpr std::array<s32, 7> TabY = { 205, 315, 405, 495, 615, 715, 860 };
-    constexpr std::array<const char *, 8> CrsNames = {
-        "EPSG:3857  WGS 84 / Pseudo-Mercator", "EPSG:4326  WGS 84", "EPSG:4612  JGD2000",
-        "EPSG:6668  JGD2011", "EPSG:6677  JGD2011 / Japan Plane Rectangular CS IX",
-        "EPSG:32654  WGS 84 / UTM zone 54N", "EPSG:32653  WGS 84 / UTM zone 53N",
-        "EPSG:3395  WGS 84 / World Mercator"
+    constexpr std::array<const char *, 4> CrsNames = {
+        "EPSG:4326  WGS 84", "EPSG:6668  JGD2011",
+        "EPSG:6675  JGD2011 / Japan Plane Rectangular CS VII",
+        "EPSG:6676  JGD2011 / Japan Plane Rectangular CS VIII"
     };
 }
 
@@ -35,6 +34,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->Add(Rectangle::New(30, 100, 1860, 2, White));
 
     this->map_canvas = std::make_unique<MapCanvas>(*this, 30, 102, 1860, 876);
+    this->map_canvas->SetCrs("EPSG:4326");
     this->content_background = Rectangle::New(430, 102, 1460, 876, Panel);
     this->content_background->SetVisible(false);
     this->Add(this->content_background);
@@ -461,9 +461,11 @@ void HomeScreen::LoadProject(const ProjectState &state) {
     this->RefreshLayerStack();
     this->map_canvas->SetViewState(state.center_x, state.center_y, state.zoom_percent);
     this->map_canvas->SetCrs(state.crs);
-    constexpr std::array<const char *, 8> ids = { "EPSG:3857", "EPSG:4326", "EPSG:4612", "EPSG:6668", "EPSG:6677", "EPSG:32654", "EPSG:32653", "EPSG:3395" };
+    constexpr std::array<const char *, 4> ids = { "EPSG:4326", "EPSG:6668", "EPSG:6675", "EPSG:6676" };
+    this->selected_crs = this->applied_crs = 0;
     for (u32 i = 0; i < ids.size(); i++) if (state.crs == ids[i]) this->selected_crs = this->applied_crs = i;
     this->crs_cursor = this->selected_crs;
+    this->map_canvas->SetCrs(ids[this->applied_crs]);
     this->crs_selection_confirmed = true;
     this->UpdateCrsPanel();
     this->map_canvas->SetTileLoading(!state.layers.empty());
@@ -477,7 +479,7 @@ ProjectState HomeScreen::CreateProjectState() const {
     state.center_x = this->map_canvas->GetCenterX();
     state.center_y = this->map_canvas->GetCenterY();
     state.zoom_percent = this->map_canvas->GetZoomPercent();
-    constexpr std::array<const char *, 8> ids = { "EPSG:3857", "EPSG:4326", "EPSG:4612", "EPSG:6668", "EPSG:6677", "EPSG:32654", "EPSG:32653", "EPSG:3395" };
+    constexpr std::array<const char *, 4> ids = { "EPSG:4326", "EPSG:6668", "EPSG:6675", "EPSG:6676" };
     state.crs = ids[this->applied_crs];
     return state;
 }
@@ -572,28 +574,23 @@ void HomeScreen::UpdateTabVisuals() {
 }
 
 void HomeScreen::UpdateCrsPanel() {
-    constexpr std::array<const char *, 8> CrsIds = {
-        "EPSG:3857", "EPSG:4326", "EPSG:4612", "EPSG:6668", "EPSG:6677", "EPSG:32654", "EPSG:32653", "EPSG:3395"
+    constexpr std::array<const char *, 4> CrsIds = {
+        "EPSG:4326", "EPSG:6668", "EPSG:6675", "EPSG:6676"
     };
-    constexpr std::array<const char *, 8> DatumNames = {
-        "WGS 84 (G1674)", "WGS 84 (G1674)", "JGD2000", "JGD2011", "JGD2011", "WGS 84", "WGS 84", "WGS 84"
+    constexpr std::array<const char *, 4> DatumNames = {
+        "WGS 84", "JGD2011", "JGD2011", "JGD2011"
     };
-    constexpr std::array<const char *, 8> CoordTypes = {
-        "投影座標（メートル）", "地理的（経緯度を座標に使用）", "地理的（経緯度を座標に使用）",
-        "地理的（経緯度を座標に使用）", "投影座標（メートル）", "投影座標（メートル）",
+    constexpr std::array<const char *, 4> CoordTypes = {
+        "地理的（経緯度を座標に使用）", "地理的（経緯度を座標に使用）",
         "投影座標（メートル）", "投影座標（メートル）"
     };
-    constexpr std::array<const char *, 8> DynamicInfo = {
-        "動的（プレート固定でないデータに依拠）", "動的（プレート固定でないデータに依拠）",
-        "静的（JGD2000）", "静的（JGD2011）", "静的（JGD2011）",
-        "動的（プレート固定でないデータに依拠）", "動的（プレート固定でないデータに依拠）",
-        "動的（プレート固定でないデータに依拠）"
+    constexpr std::array<const char *, 4> DynamicInfo = {
+        "動的（プレート固定でないデータに依拠）", "静的（JGD2011）",
+        "静的（JGD2011）", "静的（JGD2011）"
     };
-    constexpr std::array<const char *, 8> Methods = {
-        "変換法: Popular Visualisation Pseudo Mercator", "変換法: Lat/long (Geodetic alias)",
+    constexpr std::array<const char *, 4> Methods = {
         "変換法: Lat/long (Geodetic alias)", "変換法: Lat/long (Geodetic alias)",
-        "変換法: Transverse Mercator", "変換法: Transverse Mercator", "変換法: Transverse Mercator",
-        "変換法: World Mercator"
+        "変換法: Transverse Mercator", "変換法: Transverse Mercator"
     };
     const u32 i = this->selected_crs;
     this->crs_properties_title->SetText("プロパティ");

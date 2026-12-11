@@ -60,9 +60,9 @@ private:
     pu::ui::elm::Rectangle::Ref crs_right_panel;
     pu::ui::elm::Rectangle::Ref crs_left_divider;
     pu::ui::elm::Rectangle::Ref crs_right_divider;
-    std::array<pu::ui::elm::Rectangle::Ref, 8> crs_row_backgrounds;
-    std::array<pu::ui::elm::Rectangle::Ref, 8> crs_row_markers;
-    std::array<pu::ui::elm::TextBlock::Ref, 8> crs_row_names;
+    std::array<pu::ui::elm::Rectangle::Ref, 4> crs_row_backgrounds;
+    std::array<pu::ui::elm::Rectangle::Ref, 4> crs_row_markers;
+    std::array<pu::ui::elm::TextBlock::Ref, 4> crs_row_names;
     std::array<pu::ui::elm::TextBlock::Ref, 5> crs_properties;
     pu::ui::elm::Rectangle::Ref crs_apply_box;
     pu::ui::elm::TextBlock::Ref crs_apply_text;

@@ -24,11 +24,13 @@ namespace {
         double false_northing;
     };
 
-    constexpr std::array<Definition, 8> Definitions = {{
+    constexpr std::array<Definition, 10> Definitions = {{
         { "EPSG:3857", Kind::WebMercator, WgsInverseFlattening, 0.0, 0.0, 1.0, 0.0, 0.0 },
         { "EPSG:4326", Kind::Geographic, WgsInverseFlattening, 0.0, 0.0, 1.0, 0.0, 0.0 },
         { "EPSG:4612", Kind::Geographic, GrsInverseFlattening, 0.0, 0.0, 1.0, 0.0, 0.0 },
         { "EPSG:6668", Kind::Geographic, GrsInverseFlattening, 0.0, 0.0, 1.0, 0.0, 0.0 },
+        { "EPSG:6675", Kind::TransverseMercator, GrsInverseFlattening, 137.1666666666667, 36.0, 0.9999, 0.0, 0.0 },
+        { "EPSG:6676", Kind::TransverseMercator, GrsInverseFlattening, 138.5, 36.0, 0.9999, 0.0, 0.0 },
         { "EPSG:6677", Kind::TransverseMercator, GrsInverseFlattening, 139.8333333333333, 36.0, 0.9999, 0.0, 0.0 },
         { "EPSG:32654", Kind::TransverseMercator, WgsInverseFlattening, 141.0, 0.0, 0.9996, 500000.0, 0.0 },
         { "EPSG:32653", Kind::TransverseMercator, WgsInverseFlattening, 135.0, 0.0, 0.9996, 500000.0, 0.0 },
