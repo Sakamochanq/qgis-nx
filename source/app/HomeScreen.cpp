@@ -91,6 +91,10 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     }
 
     this->Add(Rectangle::New(30, 1000, 1860, 2, White));
+    auto controls_hint = TextBlock::New(66, 1026, "Ⓐ 決定　Ⓑ キャンセル");
+    controls_hint->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+    controls_hint->SetColor(pu::ui::Color{ 155, 158, 163, 255 });
+    this->Add(controls_hint);
 
     this->SetOnInput([this](const u64 down, const u64, const u64 held, const pu::ui::TouchPoint touch) {
         if (down & HidNpadButton_Plus) {
