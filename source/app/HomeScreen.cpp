@@ -59,7 +59,7 @@ HomeScreen::HomeScreen() : pu::ui::Layout() {
     this->active_number->SetVisible(false);
     this->Add(this->active_number);
 
-    this->layer_control = std::make_unique<LayerControl>(*this, 1480, 524, 390, 436);
+    this->layer_control = std::make_unique<LayerControl>(*this, 1480, 442, 390, 518);
     this->layer_control->SetFocused(true);
     this->layer_control->SetChangedCallback([this]() { this->RefreshLayerStack(); });
     this->xyz_tile_tab = std::make_unique<XyzTileTab>(*this, 515, 170, 1345, 760);
