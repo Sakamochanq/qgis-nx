@@ -12,6 +12,9 @@ namespace {
     constexpr pu::ui::Color Highlight = { 12, 248, 200, 255 };
     constexpr s32 ScreenWidth = 1920;
     constexpr s32 TitleGap = 12;
+    constexpr s32 ScreenHeight = 1080;
+    constexpr s32 EdgePadding = 28;
+    constexpr char songname[] = "Lost Woods - Zelda Ocarina of Time";
 }
 
 SplashScreen::SplashScreen() : pu::ui::Layout() {
@@ -22,6 +25,13 @@ SplashScreen::SplashScreen() : pu::ui::Layout() {
     version->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
     version->SetColor(Quiet);
     this->Add(version);
+
+    auto song = TextBlock::New(0, 0, std::string("♪ ") + songname);
+    song->SetFont(pu::ui::GetDefaultFont(pu::ui::DefaultFontSize::Small));
+    song->SetColor(Quiet);
+    song->SetX(ScreenWidth - EdgePadding - song->GetWidth());
+    song->SetY(ScreenHeight - EdgePadding - song->GetHeight());
+    this->Add(song);
 
     auto logo_texture = pu::sdl2::TextureHandle::New(
         pu::ui::render::LoadImageFromFile("romfs:/qgis-nx-logo.png")
