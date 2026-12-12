@@ -1,103 +1,105 @@
 <div align="center">
+  <a href=""#">
+    <img src="./romfs/qgis-nx-logo.png" width="100px">
+  </a>
   <h3>qgis-nx</h3>
-  <p>Developing QGIS Nx from scratch (built from the ground up, no porting).</p>
+  <p>HomeBrew QGIS that runs on the Nintendo Switch</p>
 </div>
 
 <hr>
 <br>
 
-<div align="center">
-  <a href=""#">
-    <img src="./.github/screenie/screenie.png" width="500px">
+### Summary
+
+QGIS Nx is a homebrew application that runs on Nintendo Switch custom firmware (CFW). [QGIS](https://qgis.org) is a free, open-source geographic information system (GIS) that enables the creation, viewing, editing, and spatial analysis of map data. It is typically used on OS such as Windows, macOS, and Linux, and is available for anyone to use, including for commercial purposes. QGIS Nx is a project that implements a simplified, minimal subset of these QGIS features and attempts to run them on the Nintendo Switch operating system. Please note that there is no practical benefit to running it on the Nintendo Switch. It is merely a pastime project for an engineer.
+
+<br>
+
+> [!TIP]  
+> A formal release date has not yet been determined. Once the core features are complete, we will issue an initial early release. Please note that since this project is open source, you can build the project files yourself to test it on actual hardware (Nintendo Switch).
+
+<br>
+<br>
+
+### Screenie
+
+<div align="center" style="display: flex; justify-content: center;">
+  <a href="#">
+    <img src="./.github/screenie/screenie01.jpg" width="400">
+    <img src="./.github/screenie/screenie02.jpg" width="400">
   </a>
 </div>
 
 <br>
 <br>
 
+### Controls
+
+Basic controls are performed using the touchpad and Joy-Con. The controls are designed to feel similar to those in typical games, so you should not need to learn any special or complex operations. The table below shows the basic control methods. Please note that some operations may experience slight delays due to map rendering. Additionally, QGIS Nx supports both touchpad controls and Pro Controller controls.
+
+<br>
+
+| Button | Action |
+|--------|--------|
+| A      | Select |
+| B      | Back |
+| Y      | Toggle Layer Visibility |
+| D-Pad | Navigate |
+| L      | Map Move |
+| ZL/ZR    | Map Zoom In/Out |
+| +      | Menu toggle |
+
+<br>
+<br>
+
+### features
+
+Below is a list of currently implemented features and features scheduled for future implementation.
+
+#### Implemented Features
+
+- [x] Viewing and navigating the map
+- [x] Layer functionality
+- [x] Coordinate reference system (CRS)
+- [x] XYZ tiles for external connections
+- [x] Saving project files
+
+#### ToDo
+
+- [ ] Reading/writing arbitrary files
+- [ ] Attribute table
+- [ ] Plugin-related tools
+
+<br>
+
 > [!WARNING]
-> This is an unofficial, fan-made project built from scratch,  
-> and is not affiliated with, endorsed by, or connected to the official QGIS project.
+> The project as a whole was designed by me and implemented by Codex. Since I am not very familiar with C++, there may be areas in the source code that require refactoring or contain unusual processing.
 
 <br>
-
-### SD Card Layout
-
-`make` builds a copy-ready folder at `qgis-nx/`:
-
-```text
-qgis-nx/
-├── qgis-nx.nro
-├── cache/   # downloaded map tiles
-├── import/  # input datasets such as Shapefiles
-└── extract/ # extracted input data
-```
-
-Copy this folder to `sdmc:/switch/qgis-nx/`. The application stores its project, tile cache, imports, and extracted data there, and creates the directories at startup when missing.
-
 <br>
 
-### Diagram
+### Tech Stack
 
-```mermaid
-flowchart TD
-    SwitchUser((Switch user))
+<table>
+  <tr>
+    <td>Language</td>
+    <td>C++17, Makefile</td>
+  </tr>
+  <tr>
+    <td>Platform</td>
+    <td>Nintendo Switch</td>
+  </tr>
+  <tr>
+    <td>Toolchain</td>
+    <td>devkitPro, devkitA64, libnx</td>
+  </tr>
+  <tr>
+    <td>UI / Rendering</td>
+    <td>Plutonium</td>
+  </tr>
+</table>
 
-    subgraph APP_RUNTIME ["APPLICATION RUNTIME"]
-        direction TB
-        RuntimeEntry["Runtime entry<br/>main.cpp"]
-        AppLifecycle["Application lifecycle<br/>MainApplication.c..."]
-    end
-
-    subgraph DEVICE ["DEVICE SERVICE"]
-        direction TB
-        JoyConLED["Joy-Con LED control<br/>JoyConLedController.c..."]
-    end
-
-    subgraph UI ["USER INTERFACE"]
-        direction TB
-        subgraph UI_ROW [" "]
-            direction LR
-            SplashScreen["Splash screen<br/>SplashScreen.cpp"]
-            HomeScreen["Home screen<br/>HomeScreen.cpp"]
-        end
-        SplashLogo["Splash logo asset<br/>romfs/"]
-    end
-
-    Plutonium["Plutonium renderer"]
-    SwitchHID["Switch HID/Hidsys"]
-
-    SwitchUser --"launches"--> RuntimeEntry
-    SwitchUser --"navigates tabs"--> HomeScreen
-
-    RuntimeEntry --"loads and shows"--> AppLifecycle
-
-    AppLifecycle --"creates"--> Plutonium
-    AppLifecycle --"starts, updates, stops"--> JoyConLED
-    AppLifecycle --"creates and loads"--> SplashScreen
-    AppLifecycle --"updates progress"--> SplashScreen
-    AppLifecycle --"creates"--> HomeScreen
-    AppLifecycle --"switches layout"--> HomeScreen
-    AppLifecycle --"exit callback"--> AppLifecycle
-
-    JoyConLED --"controls pad LEDs"--> SwitchHID
-    SplashScreen --"loads image"--> SplashLogo
-
-    classDef user fill:#e6e6fa,stroke:#9370db,stroke-width:2px
-    classDef runtime fill:#d0e0f0,stroke:#666699,stroke-width:1px
-    classDef device fill:#d0f0e0,stroke:#669966,stroke-width:1px
-    classDef ui fill:#f0e0d0,stroke:#aa8866,stroke-width:1px
-    classDef external fill:#e6e6fa,stroke:#9370db,stroke-width:1px
-
-    class SwitchUser user
-    class RuntimeEntry,AppLifecycle runtime
-    class JoyConLED device
-    class SplashScreen,HomeScreen,SplashLogo ui
-    class Plutonium,SwitchHID external
-
-    style UI_ROW fill:none,stroke:none,stroke-width:0px
-```
-
+<br>
 <br>
 
 ### License
@@ -105,9 +107,12 @@ flowchart TD
 Release under the [GPL-3.0](./LICENSE)
 
 <br>
+<br>
 
 ### Author
 
-Sakamochanq
+- [Sakamochanq](https://github.com/Sakamochanq)
+  - [GTP-6-Luna](https://openai.com/research/gpt-6-luna) is used to generate the code and documentation of this project.
 
+<br>
 <br>
